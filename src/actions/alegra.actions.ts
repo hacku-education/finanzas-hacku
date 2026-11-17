@@ -941,6 +941,7 @@ const SLACK_NOTIFY_USERS = [
   'U0B0CGUCVDX',  // Aleja
   'U052L6W2F6J',  // Mari
   'U0BQ4HYGMMY',  // Mauricio Valencia
+  'U0CGL2GE4FQ',  // Leticia Varela Ojeda
 ]
 
 // Errores de Slack que indican problemas de credenciales/token (no de código) —
