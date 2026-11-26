@@ -7,35 +7,8 @@ import { ALEGRA_ERROR_MARKER, resolveAlegraItems, userObservationsForAlegra } fr
 import { revalidatePath } from 'next/cache'
 import { SOCIEDADES } from '@/lib/constants'
 import { splitNombrePersona, TIPOS_ID_EXTRANJEROS } from '@/lib/alegra-fiscal'
-
-// ---------------------------------------------------------------------------
-// Helper for Alegra API calls
-// ---------------------------------------------------------------------------
-
-async function alegraFetch(endpoint: string, options?: RequestInit) {
-  const email = process.env.ALEGRA_API_EMAIL
-  const token = process.env.ALEGRA_API_TOKEN
-  if (!email || !token) throw new Error('Alegra API credentials not configured')
-
-  const auth = Buffer.from(`${email}:${token}`).toString('base64')
-  const res = await fetch(`https://api.alegra.com/api/v1${endpoint}`, {
-    ...options,
-    headers: {
-      'Authorization': `Basic ${auth}`,
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      ...options?.headers,
-    },
-  })
-
-  if (!res.ok) {
-    const errorText = await res.text()
-    console.error(`[Alegra API] ${res.status} ${endpoint}:`, errorText)
-    throw new Error(`Alegra API error (${res.status}): ${errorText}`)
-  }
-
-  return res.json()
-}
+// Cliente HTTP compartido (mismo formato de error; reintenta GET ante 429/5xx).
+import { alegraFetch } from '@/lib/alegra-client'
 
 // ---------------------------------------------------------------------------
 // 1a. GET ALL CONTACTS (paginated fetch of every contact)

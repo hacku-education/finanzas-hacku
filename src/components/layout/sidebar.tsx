@@ -21,6 +21,7 @@ import {
   BarChart3,
   Activity,
   DollarSign,
+  FileCheck2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -28,7 +29,15 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
-const navItems = [
+type NavItem = {
+  href: string
+  icon: typeof LayoutDashboard
+  label: string
+  /** Solo visible para usuarios con permiso de Documentos Soporte. */
+  requiresDocumentosSoporte?: boolean
+}
+
+const navItems: NavItem[] = [
   { href: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { href: '/alegra-invoices', icon: Receipt, label: 'Solicitud de Factura' },
   { href: '/recurring', icon: Receipt, label: 'Recurrentes' },
@@ -37,6 +46,7 @@ const navItems = [
   { href: '/analytics', icon: Activity, label: 'Analytics' },
   { href: '/comisiones', icon: DollarSign, label: 'Comisiones' },
   { href: '/expense-invoices', icon: ArrowUpCircle, label: 'Facturas Gasto' },
+  { href: '/compras-alegra', icon: FileCheck2, label: 'Documentos Soporte', requiresDocumentosSoporte: true },
   { href: '/weekly-cashflow', icon: CalendarRange, label: 'Flujo Semanal' },
   { href: '/customers', icon: Users, label: 'Clientes' },
   { href: '/proveedores', icon: Briefcase, label: 'Proveedores' },
@@ -46,7 +56,7 @@ const navItems = [
   { href: '/settings/master-lists', icon: Settings, label: 'Configuración' },
 ]
 
-export function Sidebar() {
+export function Sidebar({ canUseDocumentosSoporte = false }: { canUseDocumentosSoporte?: boolean }) {
   const pathname = usePathname()
   const [collapsed, setCollapsed] = useState(false)
   const router = useRouter()
@@ -91,7 +101,9 @@ export function Sidebar() {
 
         {/* Navigation */}
         <nav className="flex-1 py-4 space-y-1 px-2">
-          {navItems.map((item) => {
+          {navItems
+            .filter((item) => !item.requiresDocumentosSoporte || canUseDocumentosSoporte)
+            .map((item) => {
             const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
             return (
               <Tooltip key={item.href}>

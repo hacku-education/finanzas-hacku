@@ -797,9 +797,329 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_cards: {
+        Row: {
+          id: string
+          ultimos4: string
+          alegra_cuenta_id: string
+          tipo: 'credit' | 'debit' | null
+          descripcion: string | null
+          activo: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          ultimos4: string
+          alegra_cuenta_id: string
+          tipo?: 'credit' | 'debit' | null
+          descripcion?: string | null
+          activo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          ultimos4?: string
+          alegra_cuenta_id?: string
+          tipo?: 'credit' | 'debit' | null
+          descripcion?: string | null
+          activo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      purchase_batches: {
+        Row: {
+          id: string
+          sociedad: Database['public']['Enums']['sociedad_enum']
+          periodo: string
+          nombre: string | null
+          notas: string | null
+          creado_por: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          sociedad?: Database['public']['Enums']['sociedad_enum']
+          periodo: string
+          nombre?: string | null
+          notas?: string | null
+          creado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          sociedad?: Database['public']['Enums']['sociedad_enum']
+          periodo?: string
+          nombre?: string | null
+          notas?: string | null
+          creado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      purchase_document_events: {
+        Row: {
+          id: number
+          documento_id: string
+          de: Database['public']['Enums']['purchase_doc_estado'] | null
+          a: Database['public']['Enums']['purchase_doc_estado'] | null
+          mensaje: string | null
+          actor: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: number
+          documento_id: string
+          de?: Database['public']['Enums']['purchase_doc_estado'] | null
+          a?: Database['public']['Enums']['purchase_doc_estado'] | null
+          mensaje?: string | null
+          actor?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: number
+          documento_id?: string
+          de?: Database['public']['Enums']['purchase_doc_estado'] | null
+          a?: Database['public']['Enums']['purchase_doc_estado'] | null
+          mensaje?: string | null
+          actor?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      purchase_documents: {
+        Row: {
+          id: string
+          lote_id: string
+          archivo_ruta: string
+          archivo_nombre: string
+          archivo_tipo: string | null
+          archivo_tamano_bytes: number | null
+          sha256: string
+          estado: Database['public']['Enums']['purchase_doc_estado']
+          mensaje: string | null
+          datos_extraidos: Json | null
+          datos_corregidos: Json | null
+          regla_proveedor_id: string | null
+          alegra_proveedor_id: string | null
+          alegra_proveedor_nombre: string | null
+          alegra_cuenta_pago_id: string | null
+          metodo_pago: 'credit-card' | 'debit-card' | 'transfer' | null
+          tarjeta_ultimos4: string | null
+          fecha: string | null
+          moneda: string | null
+          subtotal: number | null
+          impuestos: number | null
+          total: number | null
+          trm: number | null
+          trm_fuente: 'superfinanciera' | 'manual' | null
+          trm_vigencia_desde: string | null
+          trm_vigencia_hasta: string | null
+          total_cop: number | null
+          referencia: string | null
+          alegra_payload: Json | null
+          alegra_ds_id: string | null
+          alegra_ds_numero: string | null
+          alegra_ce_id: string | null
+          alegra_ce_numero: string | null
+          adjunto_ok: boolean | null
+          estado_dian: string | null
+          factura_gasto_id: string | null
+          duplicado_de: string | null
+          motivo_exclusion: string | null
+          intentos: number
+          procesando_desde: string | null
+          reclamo_id: string | null
+          alegra_creacion_intentada_en: string | null
+          creado_por: string | null
+          generado_por: string | null
+          generado_en: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          lote_id: string
+          archivo_ruta: string
+          archivo_nombre: string
+          archivo_tipo?: string | null
+          archivo_tamano_bytes?: number | null
+          sha256: string
+          estado?: Database['public']['Enums']['purchase_doc_estado']
+          mensaje?: string | null
+          datos_extraidos?: Json | null
+          datos_corregidos?: Json | null
+          regla_proveedor_id?: string | null
+          alegra_proveedor_id?: string | null
+          alegra_proveedor_nombre?: string | null
+          alegra_cuenta_pago_id?: string | null
+          metodo_pago?: 'credit-card' | 'debit-card' | 'transfer' | null
+          tarjeta_ultimos4?: string | null
+          fecha?: string | null
+          moneda?: string | null
+          subtotal?: number | null
+          impuestos?: number | null
+          total?: number | null
+          trm?: number | null
+          trm_fuente?: 'superfinanciera' | 'manual' | null
+          trm_vigencia_desde?: string | null
+          trm_vigencia_hasta?: string | null
+          total_cop?: number | null
+          referencia?: string | null
+          alegra_payload?: Json | null
+          alegra_ds_id?: string | null
+          alegra_ds_numero?: string | null
+          alegra_ce_id?: string | null
+          alegra_ce_numero?: string | null
+          adjunto_ok?: boolean | null
+          estado_dian?: string | null
+          factura_gasto_id?: string | null
+          duplicado_de?: string | null
+          motivo_exclusion?: string | null
+          intentos?: number
+          procesando_desde?: string | null
+          reclamo_id?: string | null
+          alegra_creacion_intentada_en?: string | null
+          creado_por?: string | null
+          generado_por?: string | null
+          generado_en?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          lote_id?: string
+          archivo_ruta?: string
+          archivo_nombre?: string
+          archivo_tipo?: string | null
+          archivo_tamano_bytes?: number | null
+          sha256?: string
+          estado?: Database['public']['Enums']['purchase_doc_estado']
+          mensaje?: string | null
+          datos_extraidos?: Json | null
+          datos_corregidos?: Json | null
+          regla_proveedor_id?: string | null
+          alegra_proveedor_id?: string | null
+          alegra_proveedor_nombre?: string | null
+          alegra_cuenta_pago_id?: string | null
+          metodo_pago?: 'credit-card' | 'debit-card' | 'transfer' | null
+          tarjeta_ultimos4?: string | null
+          fecha?: string | null
+          moneda?: string | null
+          subtotal?: number | null
+          impuestos?: number | null
+          total?: number | null
+          trm?: number | null
+          trm_fuente?: 'superfinanciera' | 'manual' | null
+          trm_vigencia_desde?: string | null
+          trm_vigencia_hasta?: string | null
+          total_cop?: number | null
+          referencia?: string | null
+          alegra_payload?: Json | null
+          alegra_ds_id?: string | null
+          alegra_ds_numero?: string | null
+          alegra_ce_id?: string | null
+          alegra_ce_numero?: string | null
+          adjunto_ok?: boolean | null
+          estado_dian?: string | null
+          factura_gasto_id?: string | null
+          duplicado_de?: string | null
+          motivo_exclusion?: string | null
+          intentos?: number
+          procesando_desde?: string | null
+          reclamo_id?: string | null
+          alegra_creacion_intentada_en?: string | null
+          creado_por?: string | null
+          generado_por?: string | null
+          generado_en?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      official_trm_rates: {
+        Row: {
+          vigencia_desde: string
+          vigencia_hasta: string
+          valor: number
+          consultado_en: string
+        }
+        Insert: {
+          vigencia_desde: string
+          vigencia_hasta: string
+          valor: number
+          consultado_en?: string
+        }
+        Update: {
+          vigencia_desde?: string
+          vigencia_hasta?: string
+          valor?: number
+          consultado_en?: string
+        }
+        Relationships: []
+      }
+      vendor_billing_rules: {
+        Row: {
+          id: string
+          nombre: string
+          aliases: string[]
+          alegra_proveedor_id: string
+          identificacion_fiscal: string | null
+          pais: string | null
+          concepto: Json | null
+          tipo_gasto: Database['public']['Enums']['expense_tipo'] | null
+          area_gasto: Database['public']['Enums']['expense_area'] | null
+          categoria_gasto: Database['public']['Enums']['expense_categoria'] | null
+          activo: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          nombre: string
+          aliases?: string[]
+          alegra_proveedor_id: string
+          identificacion_fiscal?: string | null
+          pais?: string | null
+          concepto?: Json | null
+          tipo_gasto?: Database['public']['Enums']['expense_tipo'] | null
+          area_gasto?: Database['public']['Enums']['expense_area'] | null
+          categoria_gasto?: Database['public']['Enums']['expense_categoria'] | null
+          activo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          nombre?: string
+          aliases?: string[]
+          alegra_proveedor_id?: string
+          identificacion_fiscal?: string | null
+          pais?: string | null
+          concepto?: Json | null
+          tipo_gasto?: Database['public']['Enums']['expense_tipo'] | null
+          area_gasto?: Database['public']['Enums']['expense_area'] | null
+          categoria_gasto?: Database['public']['Enums']['expense_categoria'] | null
+          activo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {}
-    Functions: {}
+    Functions: {
+      puede_documentos_soporte: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+    }
     Enums: {
       alegra_invoice_status: "borrador" | "pendiente_aprobacion" | "aprobada" | "facturada" | "rechazada" | "anulada"
       bank_account_type: "ahorros" | "corriente" | "tdc"
@@ -814,6 +1134,7 @@ export type Database = {
       liability_type: "line_of_credit" | "rotating_card" | "loan" | "other"
       logica_prioridad: "Urgente" | "Media" | "Baja"
       moneda_enum: "COP" | "USD" | "MXN" | "BRL" | "EUR" | "PEN"
+      purchase_doc_estado: "uploaded" | "extracting" | "needs_review" | "needs_provider" | "ready" | "processing" | "error" | "created" | "stamped" | "duplicate" | "not_receipt" | "manual" | "excluded"
       sociedad_enum: "hackÜ SAS" | "hackÜ LLC" | "hackÜ MEX" | "hackÜ PER" | "hackÜ BRA"
     }
     CompositeTypes: {}
