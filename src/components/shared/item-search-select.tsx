@@ -26,16 +26,32 @@ interface Props {
   onSelect: (itemId: string) => void
   placeholder?: string
   loading?: boolean
+  searchPlaceholder?: string
+  emptyText?: string
+  /** Texto secundario opcional por opción (p. ej. NIT o tipo de cuenta). */
+  getDetail?: (item: any) => string | null | undefined
 }
 
-export function ItemSearchSelect({ items, value, onSelect, placeholder = 'Seleccionar item...', loading = false }: Props) {
+export function ItemSearchSelect({
+  items,
+  value,
+  onSelect,
+  placeholder = 'Seleccionar item...',
+  loading = false,
+  searchPlaceholder = 'Buscar item...',
+  emptyText = 'No se encontraron items.',
+  getDetail,
+}: Props) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
 
   const selectedItem = items.find(i => String(i.id) === value)
 
   const filtered = search.length > 0
-    ? items.filter(i => i.name.toLowerCase().includes(search.toLowerCase()))
+    ? items.filter(i =>
+        i.name.toLowerCase().includes(search.toLowerCase()) ||
+        (getDetail?.(i) ?? '').toLowerCase().includes(search.toLowerCase())
+      )
     : items
 
   return (
@@ -66,7 +82,7 @@ export function ItemSearchSelect({ items, value, onSelect, placeholder = 'Selecc
           <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
           <input
             className="flex h-10 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
-            placeholder="Buscar item..."
+            placeholder={searchPlaceholder}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -78,7 +94,7 @@ export function ItemSearchSelect({ items, value, onSelect, placeholder = 'Selecc
           onTouchMove={(e) => e.stopPropagation()}
         >
           {filtered.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No se encontraron items.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
           )}
           {filtered.map((item) => (
             <button
@@ -99,6 +115,9 @@ export function ItemSearchSelect({ items, value, onSelect, placeholder = 'Selecc
                 {item.name}
                 {item.moneda && item.moneda !== 'COP' ? ` (${item.moneda})` : ''}
               </span>
+              {getDetail?.(item) && (
+                <span className="ml-auto pl-2 text-xs text-muted-foreground shrink-0">{getDetail(item)}</span>
+              )}
             </button>
           ))}
         </div>
