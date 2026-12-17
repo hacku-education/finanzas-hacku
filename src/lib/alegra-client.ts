@@ -399,3 +399,17 @@ export async function listCategories(): Promise<AlegraOption[]> {
   walk(roots)
   return out
 }
+
+/**
+ * Updates the email of an existing Alegra contact (billing email change on an
+ * invoice request, spec 005). Lives here, not in a 'use server' module, so it
+ * is not exposed as a callable server action: callers must check the session.
+ * Risk accepted in plan.md §8: if PUT /contacts/{id} requires more fields than
+ * `email`, switch to GET + merge.
+ */
+export async function updateAlegraContactEmail(contactId: string, email: string): Promise<void> {
+  await alegraFetch(`/contacts/${encodeURIComponent(contactId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ email: email.trim() }),
+  })
+}

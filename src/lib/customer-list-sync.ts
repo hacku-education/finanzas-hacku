@@ -1,0 +1,224 @@
+/**
+ * Pure planning of the writes needed to sync a customer into the "Customer
+ * List" tab of the financial model Google Sheet (spec 005).
+ *
+ * Takes the current sheet values (row 1 = headers) and a customer, and
+ * returns the list of single-cell writes to apply (values.batchUpdate,
+ * valueInputOption=RAW). Columns are located by header text, never by fixed
+ * index, so moving columns in the sheet does not break the sync.
+ *
+ * No I/O here — this is the unit tested with an in-memory matrix
+ * (src/lib/customer-list-sync.test.ts). The orchestrator that reads/writes
+ * the real sheet lives in src/lib/customer-model-sync.ts.
+ */
+
+export const SHEET_NAME = 'Customer List'
+const QUOTED_SHEET_NAME = `'${SHEET_NAME}'`
+
+export interface CustomerForSync {
+  nombre_cliente: string
+  razones_sociales?: string[] | null
+  pais?: string | null
+  ciudad?: string | null
+  industria?: string | null
+  kam_responsable?: string | null
+  plan_actual?: string | null
+  tiene_factoraje?: boolean | null
+  pronto_pago?: boolean | null
+  comentarios_factoraje?: string | null
+  sociedad_cliente?: string | null
+  contacto_cobranza_nombre?: string | null
+  contacto_cobranza_email?: string | null
+  contacto_cobranza_celular?: string | null
+  tipo_identificacion?: string | null
+  numero_identificacion?: string | null
+  dv?: string | null
+  /** Customer's billing email. */
+  email?: string | null
+}
+
+export interface SheetCellWrite {
+  range: string
+  values: string[][]
+}
+
+/** Lowercase, strip diacritics, collapse whitespace/newlines, trim. */
+function normalizeText(s: string | null | undefined): string {
+  return (s ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** 0-based column index -> A1 column letter(s). */
+export function colLetter(index: number): string {
+  let n = index + 1
+  let s = ''
+  while (n > 0) {
+    const rem = (n - 1) % 26
+    s = String.fromCharCode(65 + rem) + s
+    n = Math.floor((n - 1) / 26)
+  }
+  return s
+}
+
+function findHeaderIndex(headers: string[], normalizedTarget: string, opts?: { prefix?: boolean }): number {
+  return headers.findIndex((h) =>
+    opts?.prefix ? normalizeText(h).startsWith(normalizedTarget) : normalizeText(h) === normalizedTarget
+  )
+}
+
+/** Required headers must already exist in the sheet — an unexpected rename errors out loudly. */
+function requireHeaderIndex(headers: string[], label: string, normalizedTarget: string, opts?: { prefix?: boolean }): number {
+  const idx = findHeaderIndex(headers, normalizedTarget, opts)
+  if (idx < 0) {
+    throw new Error(`No se encontró la columna "${label}" en la hoja ${SHEET_NAME}`)
+  }
+  return idx
+}
+
+function cellWrite(colIndex: number, rowNumber: number, value: string): SheetCellWrite {
+  return { range: `${QUOTED_SHEET_NAME}!${colLetter(colIndex)}${rowNumber}`, values: [[value]] }
+}
+
+/** "Factoraje" / "Pronto Pago" / "No" — same list as the Config sheet. */
+export function computeFactorajeValue(c: Pick<CustomerForSync, 'tiene_factoraje' | 'pronto_pago'>): string {
+  if (c.tiene_factoraje) return 'Factoraje'
+  if (c.pronto_pago) return 'Pronto Pago'
+  return 'No'
+}
+
+function computeIdentificacionFiscal(c: CustomerForSync): string {
+  const numero = c.numero_identificacion?.trim() ?? ''
+  if (!numero) return ''
+  const dv = c.dv?.trim()
+  return c.tipo_identificacion === 'NIT' && dv ? `${numero}-${dv}` : numero
+}
+
+function computeSociedadDelCliente(c: CustomerForSync): string {
+  const primeraRazonSocial = (c.razones_sociales ?? []).find((r) => r?.trim())
+  return primeraRazonSocial?.trim() || c.nombre_cliente
+}
+
+/**
+ * Builds the list of cell writes for syncing `customer` into the sheet
+ * `values` (row 1 = headers). `previousName` is passed when the customer was
+ * renamed: the row is looked up by the previous name first, so it's updated
+ * in place instead of creating a duplicate row.
+ */
+export function planCustomerListWrite(
+  values: string[][],
+  customer: CustomerForSync,
+  previousName?: string | null
+): SheetCellWrite[] {
+  const headers = values[0] ?? []
+  const writes: SheetCellWrite[] = []
+
+  const colNombreHackU = requireHeaderIndex(headers, 'Nombre hackU', 'nombre hacku')
+  const colWhatsapp = requireHeaderIndex(headers, 'WhatsApp', 'whatsapp')
+  const colContactoNombre = requireHeaderIndex(
+    headers,
+    'Nombre del contacto que coordina pagos',
+    'nombre del contacto que coordina pagos'
+  )
+  const colContactoCorreo = requireHeaderIndex(
+    headers,
+    'Correo electronico del contacto que coordina pagos',
+    'correo electronico del contacto',
+    { prefix: true }
+  )
+  // Columns only written when appending a new row. The finance team edits
+  // this tab by hand (e.g. blanked "Industria del cliente" and "Plan actual"
+  // on 2026-12-17), so a missing one is skipped instead of failing the sync.
+  const colSociedadCliente = findHeaderIndex(headers, 'sociedad del cliente')
+  const colPais = findHeaderIndex(headers, 'pais')
+  const colCiudad = findHeaderIndex(headers, 'ciudad')
+  const colIndustria = findHeaderIndex(headers, 'industria del cliente')
+  const colKam = findHeaderIndex(headers, 'kam responsable')
+  const colPlan = findHeaderIndex(headers, 'plan actual')
+  const colFactoraje = findHeaderIndex(headers, 'factoraje')
+  const colComentariosFactoraje = findHeaderIndex(headers, 'comentarios factoraje o pronto pago')
+  const colSociedadHackuFactura = findHeaderIndex(headers, 'sociedad hacku (factura)')
+
+  // The 2 billing columns may not exist yet: create them at the end of row 1
+  // (US4-AC4). The tax ID column is "NIT" in the sheet (older layouts may use
+  // "Identificación fiscal"); a missing one is created as "NIT".
+  let workingHeadersLength = headers.length
+  function ensureOptionalHeader(label: string, normalizedTargets: string[]): number {
+    for (const target of normalizedTargets) {
+      const idx = findHeaderIndex(headers, target)
+      if (idx >= 0) return idx
+    }
+    const newIdx = workingHeadersLength
+    workingHeadersLength += 1
+    writes.push({ range: `${QUOTED_SHEET_NAME}!${colLetter(newIdx)}1`, values: [[label]] })
+    return newIdx
+  }
+  const colIdentificacionFiscal = ensureOptionalHeader('NIT', ['nit', 'identificacion fiscal'])
+  const colCorreoFactura = ensureOptionalHeader('Correo factura electrónica', ['correo factura electronica'])
+
+  const celular = customer.contacto_cobranza_celular?.trim() ?? ''
+  const contactoNombre = customer.contacto_cobranza_nombre?.trim() ?? ''
+  const contactoCorreo = customer.contacto_cobranza_email?.trim() ?? ''
+  const identificacionFiscal = computeIdentificacionFiscal(customer)
+  const correoFactura = customer.email?.trim() ?? ''
+
+  function findRowIndex(name: string): number {
+    const target = normalizeText(name)
+    if (!target) return -1
+    for (let i = 1; i < values.length; i++) {
+      if (normalizeText(values[i]?.[colNombreHackU]) === target) return i
+    }
+    return -1
+  }
+
+  let rowIndex = previousName ? findRowIndex(previousName) : -1
+  let renamed = false
+  if (rowIndex < 0) {
+    rowIndex = findRowIndex(customer.nombre_cliente)
+  } else {
+    renamed = normalizeText(previousName) !== normalizeText(customer.nombre_cliente)
+  }
+
+  if (rowIndex >= 0) {
+    // Existing row (found by previous or current name, whichever hit first):
+    // only touch the 5 collections/billing columns (+ the name, when renamed).
+    // Empty app values never overwrite the sheet: finance fills NIT and billing
+    // emails by hand there, and most legacy app customers don't have them yet.
+    const sheetRow = rowIndex + 1
+    const pushIfValue = (col: number, value: string) => {
+      if (value) writes.push(cellWrite(col, sheetRow, value))
+    }
+    if (renamed) writes.push(cellWrite(colNombreHackU, sheetRow, customer.nombre_cliente))
+    pushIfValue(colWhatsapp, celular)
+    pushIfValue(colContactoNombre, contactoNombre)
+    pushIfValue(colContactoCorreo, contactoCorreo)
+    pushIfValue(colIdentificacionFiscal, identificacionFiscal)
+    pushIfValue(colCorreoFactura, correoFactura)
+    return writes
+  }
+
+  // Not found by either name: append a brand-new row.
+  const newRowNumber = values.length + 1
+  writes.push(cellWrite(colNombreHackU, newRowNumber, customer.nombre_cliente))
+  const pushIfPresent = (col: number, value: string) => {
+    if (col >= 0) writes.push(cellWrite(col, newRowNumber, value))
+  }
+  pushIfPresent(colSociedadCliente, computeSociedadDelCliente(customer))
+  pushIfPresent(colPais, customer.pais?.trim() ?? '')
+  pushIfPresent(colCiudad, customer.ciudad?.trim() ?? '')
+  pushIfPresent(colIndustria, customer.industria?.trim() ?? '')
+  pushIfPresent(colKam, customer.kam_responsable?.trim() ?? '')
+  pushIfPresent(colPlan, customer.plan_actual?.trim() ?? '')
+  pushIfPresent(colFactoraje, computeFactorajeValue(customer))
+  pushIfPresent(colComentariosFactoraje, customer.comentarios_factoraje?.trim() ?? '')
+  pushIfPresent(colSociedadHackuFactura, customer.sociedad_cliente?.trim() ?? '')
+  writes.push(cellWrite(colWhatsapp, newRowNumber, celular))
+  writes.push(cellWrite(colContactoNombre, newRowNumber, contactoNombre))
+  writes.push(cellWrite(colContactoCorreo, newRowNumber, contactoCorreo))
+  writes.push(cellWrite(colIdentificacionFiscal, newRowNumber, identificacionFiscal))
+  writes.push(cellWrite(colCorreoFactura, newRowNumber, correoFactura))
+  return writes
+}

@@ -36,8 +36,11 @@ import { MoreHorizontal } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { getCustomers, createCustomer, updateCustomer, deleteCustomer, syncAlegraCustomers, syncCustomerToAlegra, type AlegraSyncResult } from '@/actions/customers.actions'
+import { retryCustomerModelSync } from '@/actions/customer-list.actions'
+import type { ModelSyncResult } from '@/lib/customer-model-sync'
 import { AlegraFiscalFields } from '@/components/customers/alegra-fiscal-fields'
-import { requiresAlegra, mustRequireFiscal, validateFiscal, alegraResultMessage, TIPOS_ID_EXTRANJEROS as TIPOS_EXT, type CustomerFiscal } from '@/lib/alegra-fiscal'
+import { requiresAlegra, mustRequireFiscal, validateFiscal, alegraResultMessage, TIPOS_ID_EXTRANJEROS as TIPOS_EXT, TIPOS_IDENTIFICACION, type CustomerFiscal } from '@/lib/alegra-fiscal'
+import { validateCollectionsContact, validateBillingEmail } from '@/lib/customer-contact'
 import { useToast } from '@/hooks/use-toast'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { getVendedores, getPlanes } from '@/actions/master-lists.actions'
@@ -54,6 +57,12 @@ interface MasterListItem {
 
 interface CustomersPageClientProps {
   initialData: Customer[]
+}
+
+/** "Sin cobranza" badge: shown when any of the 3 collections contact fields is missing (FR-004). */
+function hasMissingCollectionsContact(c: Customer): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return Object.keys(validateCollectionsContact(c as any)).length > 0
 }
 
 export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
@@ -127,6 +136,14 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
       cell: ({ getValue }) => getValue() ? <Badge className="bg-purple-100 text-purple-800 text-xs">Sí</Badge> : null,
     },
     {
+      id: 'cobranza',
+      header: 'Cobranza',
+      cell: ({ row }) =>
+        hasMissingCollectionsContact(row.original)
+          ? <Badge className="bg-amber-100 text-amber-800 text-xs">Sin cobranza</Badge>
+          : null,
+    },
+    {
       id: 'alegra',
       header: 'Alegra',
       cell: ({ row }) => {
@@ -171,6 +188,12 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                 regimen: row.original.regimen ?? undefined,
                 direccion: row.original.direccion ?? undefined,
                 departamento: row.original.departamento ?? undefined,
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                contacto_cobranza_nombre: (row.original as any).contacto_cobranza_nombre ?? '',
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                contacto_cobranza_email: (row.original as any).contacto_cobranza_email ?? '',
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                contacto_cobranza_celular: (row.original as any).contacto_cobranza_celular ?? '',
               })
               setShowForm(true)
             }}>
@@ -181,6 +204,9 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                 <UploadCloud className="mr-2 h-4 w-4" /> Crear en Alegra
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem onClick={() => handleRetrySheetSync(row.original)}>
+              <RefreshCw className="mr-2 h-4 w-4" /> Sincronizar con modelo
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setDeleteCustomerItem(row.original)} className="text-red-600">
               <Trash2 className="mr-2 h-4 w-4" /> Eliminar
             </DropdownMenuItem>
@@ -192,6 +218,16 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
 
   function alegraToast(title: string, alegra: AlegraSyncResult) {
     toast(alegraResultMessage(title, alegra))
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function sheetSyncErrorToast(sheet: ModelSyncResult) {
+    if (sheet.status !== 'error') return
+    toast({
+      title: 'Cliente guardado, pero no se pudo sincronizar con el modelo',
+      description: sheet.error,
+      variant: 'destructive',
+    })
   }
 
   async function handleRetryAlegra(customer: Customer) {
@@ -208,20 +244,43 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
     }
   }
 
-  async function handleSubmit(formData: CustomerFormData) {
-    if (mustRequireFiscal(formData, editCustomer)) {
-      const fiscalErrors = validateFiscal(formData)
-      if (Object.keys(fiscalErrors).length > 0) {
-        for (const [field, message] of Object.entries(fiscalErrors)) {
-          form.setError(field as keyof CustomerFormData, { type: 'manual', message })
-        }
-        return
+  async function handleRetrySheetSync(customer: Customer) {
+    try {
+      const result = await retryCustomerModelSync(customer.id)
+      if (result.status === 'synced') {
+        toast({ title: 'Sincronizado con el modelo' })
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        setData((prev) => prev.map((c) => c.id === customer.id ? { ...c, modelo_sync_error: null } as any : c))
+      } else {
+        sheetSyncErrorToast(result)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        setData((prev) => prev.map((c) => c.id === customer.id ? { ...c, modelo_sync_error: result.error } as any : c))
       }
+    } catch (e) {
+      toast({ title: 'Error', description: (e as Error).message, variant: 'destructive' })
+    }
+  }
+
+  async function handleSubmit(formData: CustomerFormData) {
+    // Collect fiscal, billing-email and collections errors together so the
+    // user sees every invalid field in one pass.
+    const fiscalErrors = mustRequireFiscal(formData, editCustomer) ? validateFiscal(formData) : {}
+    const billingEmailError = validateBillingEmail(formData.email, false)
+    const allErrors: Record<string, string> = {
+      ...(billingEmailError ? { email: billingEmailError } : {}),
+      ...fiscalErrors,
+      ...validateCollectionsContact(formData),
+    }
+    if (Object.keys(allErrors).length > 0) {
+      for (const [field, message] of Object.entries(allErrors)) {
+        form.setError(field as keyof CustomerFormData, { type: 'manual', message })
+      }
+      return
     }
     setFormLoading(true)
     try {
       if (editCustomer) {
-        const { alegra } = await updateCustomer(editCustomer.id, formData as CustomerInsert)
+        const { alegra, sheet } = await updateCustomer(editCustomer.id, formData as CustomerInsert)
         setData((prev) => prev.map((c) => c.id === editCustomer.id ? {
           ...c,
           ...formData,
@@ -229,11 +288,13 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
           ...(alegra.status === 'error' ? { alegra_sync_error: alegra.error } : {}),
         } : c))
         alegraToast('Cliente actualizado', alegra)
+        sheetSyncErrorToast(sheet)
       } else {
-        const { alegra } = await createCustomer(formData as CustomerInsert)
+        const { alegra, sheet } = await createCustomer(formData as CustomerInsert)
         // Refrescar la tabla sin recargar la página: un reload borraba el
         // mensaje de éxito antes de que el usuario alcanzara a verlo.
         alegraToast(`Cliente "${formData.nombre_cliente}" creado`, alegra)
+        sheetSyncErrorToast(sheet)
         try {
           setData(await getCustomers())
         } catch {
@@ -304,7 +365,16 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
               {syncLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
               Sincronizar Alegra
             </Button>
-            <Button onClick={() => { setEditCustomer(null); form.reset({ tiene_factoraje: false }); setShowForm(true) }}>
+            <Button onClick={() => {
+              setEditCustomer(null)
+              form.reset({
+                tiene_factoraje: false,
+                contacto_cobranza_nombre: '',
+                contacto_cobranza_email: '',
+                contacto_cobranza_celular: '',
+              })
+              setShowForm(true)
+            }}>
               <Plus className="mr-2 h-4 w-4" /> Nuevo Cliente
             </Button>
           </div>
@@ -390,6 +460,51 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                   errors={fiscalErrors}
                 />
               )}
+              {!esSAS && (
+                <div className="rounded-lg border p-3 space-y-3">
+                  <p className="text-sm font-medium">Datos de facturación (opcionales)</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField control={form.control} name="tipo_identificacion" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Tipo de identificación</FormLabel>
+                        <Select onValueChange={(val) => field.onChange(val === '__none__' ? '' : val)} defaultValue={field.value || '__none__'}>
+                          <FormControl>
+                            <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="__none__">Sin especificar</SelectItem>
+                            {TIPOS_IDENTIFICACION.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="numero_identificacion" render={({ field }) => (
+                      <FormItem><FormLabel>Identificación fiscal</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                    )} />
+                  </div>
+                  <FormField control={form.control} name="email" render={({ field }) => (
+                    <FormItem><FormLabel>Correo de factura electrónica</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                  )} />
+                </div>
+              )}
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 space-y-3">
+                <div>
+                  <p className="text-sm font-medium">Contacto de cobranza *</p>
+                  <p className="text-xs text-muted-foreground">A quién se le cobra: siempre obligatorio.</p>
+                </div>
+                <FormField control={form.control} name="contacto_cobranza_nombre" render={({ field }) => (
+                  <FormItem><FormLabel>Nombre completo *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                )} />
+                <div className="grid grid-cols-2 gap-3">
+                  <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
+                    <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                  )} />
+                  <FormField control={form.control} name="contacto_cobranza_celular" render={({ field }) => (
+                    <FormItem><FormLabel>Celular *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                  )} />
+                </div>
+              </div>
               <FormField control={form.control} name="tiene_factoraje" render={({ field }) => (
                 <FormItem className="flex items-center gap-3">
                   <FormControl><Checkbox checked={field.value} onCheckedChange={field.onChange} /></FormControl>

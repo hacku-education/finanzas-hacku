@@ -87,7 +87,9 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { SOCIEDADES, MONEDAS } from "@/lib/constants"
 import { AlegraFiscalFields } from "@/components/customers/alegra-fiscal-fields"
-import { requiresAlegra, validateFiscal, mustRequireFiscal, alegraResultMessage } from "@/lib/alegra-fiscal"
+import { requiresAlegra, validateFiscal, mustRequireFiscal, alegraResultMessage, TIPOS_IDENTIFICACION } from "@/lib/alegra-fiscal"
+import { validateCollectionsContact, validateBillingEmail } from "@/lib/customer-contact"
+import { retryCustomerModelSync } from "@/actions/customer-list.actions"
 import { useToast } from "@/hooks/use-toast"
 
 export function MasterListsPageClient() {
@@ -134,6 +136,10 @@ export function MasterListsPageClient() {
     direccion: '',
     departamento: '',
     ciudad: '',
+    // Collections contact (spec 005, FR-001/002): required for every sociedad.
+    contacto_cobranza_nombre: '',
+    contacto_cobranza_email: '',
+    contacto_cobranza_celular: '',
   })
   const [customerFiscalErrors, setCustomerFiscalErrors] = useState<Record<string, string>>({})
   const { toast } = useToast()
@@ -1205,7 +1211,7 @@ export function MasterListsPageClient() {
               <CardTitle>Gestión de Clientes</CardTitle>
               <Button size="sm" onClick={() => {
                 setEditingCustomer(null)
-                setCustomerForm({ nombre_cliente: '', sociedad_cliente: '', pais: '', email: '', kam_responsable: '', tiene_factoraje: false, pronto_pago: false, dias_pago: '', razones_sociales: '', sociedades_hacku: [], moneda_default: 'COP', notas: '', tipo_identificacion: '', numero_identificacion: '', dv: '', tipo_persona: '', regimen: '', direccion: '', departamento: '', ciudad: '' })
+                setCustomerForm({ nombre_cliente: '', sociedad_cliente: '', pais: '', email: '', kam_responsable: '', tiene_factoraje: false, pronto_pago: false, dias_pago: '', razones_sociales: '', sociedades_hacku: [], moneda_default: 'COP', notas: '', tipo_identificacion: '', numero_identificacion: '', dv: '', tipo_persona: '', regimen: '', direccion: '', departamento: '', ciudad: '', contacto_cobranza_nombre: '', contacto_cobranza_email: '', contacto_cobranza_celular: '' })
                 setCustomerFiscalErrors({})
                 setCustomerDialogOpen(true)
               }}>
@@ -1228,6 +1234,7 @@ export function MasterListsPageClient() {
                     <TableHead>Factoraje</TableHead>
                     <TableHead>Pronto Pago</TableHead>
                     <TableHead>Moneda</TableHead>
+                    <TableHead>Cobranza</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1260,6 +1267,11 @@ export function MasterListsPageClient() {
                       <TableCell className="text-xs">{c.tiene_factoraje ? <Badge className="bg-indigo-100 text-indigo-800 text-[9px]">Sí</Badge> : '—'}</TableCell>
                       <TableCell className="text-xs">{c.pronto_pago ? <Badge className="bg-green-100 text-green-800 text-[9px]">Sí</Badge> : '—'}</TableCell>
                       <TableCell className="text-xs">{c.moneda_default || 'COP'}</TableCell>
+                      <TableCell className="text-xs">
+                        {Object.keys(validateCollectionsContact(c)).length > 0
+                          ? <Badge className="bg-amber-100 text-amber-800 text-[9px]">Sin cobranza</Badge>
+                          : null}
+                      </TableCell>
                       <TableCell>
                         <div className="flex gap-1">
                           <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => {
@@ -1285,11 +1297,30 @@ export function MasterListsPageClient() {
                               direccion: c.direccion || '',
                               departamento: c.departamento || '',
                               ciudad: c.ciudad || '',
+                              contacto_cobranza_nombre: c.contacto_cobranza_nombre || '',
+                              contacto_cobranza_email: c.contacto_cobranza_email || '',
+                              contacto_cobranza_celular: c.contacto_cobranza_celular || '',
                             })
                             setCustomerFiscalErrors({})
                             setCustomerDialogOpen(true)
                           }}>
                             <Pencil className="h-3 w-3" />
+                          </Button>
+                          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="Sincronizar con modelo" aria-label={`Sincronizar ${c.nombre_cliente} con el modelo`} onClick={async () => {
+                            try {
+                              const result = await retryCustomerModelSync(c.id)
+                              if (result.status === 'synced') {
+                                toast({ title: 'Sincronizado con el modelo' })
+                                setCustomers(prev => prev.map(x => x.id === c.id ? { ...x, modelo_sync_error: null } : x))
+                              } else {
+                                toast({ title: 'No se pudo sincronizar con el modelo', description: result.error, variant: 'destructive' })
+                                setCustomers(prev => prev.map(x => x.id === c.id ? { ...x, modelo_sync_error: result.error } : x))
+                              }
+                            } catch (e) {
+                              toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
+                            }
+                          }}>
+                            <RefreshCw className="h-3 w-3" />
                           </Button>
                           <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500" onClick={async () => {
                             if (!confirm('¿Eliminar este cliente?')) return
@@ -1381,6 +1412,47 @@ export function MasterListsPageClient() {
                   showCiudad
                 />
               )}
+              {!requiresAlegra(customerForm) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Tipo de identificación</Label>
+                    <Select value={customerForm.tipo_identificacion || '__none__'} onValueChange={(v) => setCustomerForm(f => ({ ...f, tipo_identificacion: v === '__none__' ? '' : v }))}>
+                      <SelectTrigger className="mt-1"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Sin especificar</SelectItem>
+                        {TIPOS_IDENTIFICACION.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Identificación fiscal</Label>
+                    <Input value={customerForm.numero_identificacion} onChange={(e) => setCustomerForm(f => ({ ...f, numero_identificacion: e.target.value }))} className="mt-1" />
+                  </div>
+                </div>
+              )}
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 space-y-3">
+                <div>
+                  <p className="text-sm font-medium">Contacto de cobranza *</p>
+                  <p className="text-xs text-muted-foreground">A quién se le cobra: siempre obligatorio.</p>
+                </div>
+                <div>
+                  <Label>Nombre completo *</Label>
+                  <Input value={customerForm.contacto_cobranza_nombre} onChange={(e) => setCustomerForm(f => ({ ...f, contacto_cobranza_nombre: e.target.value }))} className="mt-1" />
+                  {customerFiscalErrors.contacto_cobranza_nombre && <p className="text-xs text-red-600 mt-1">{customerFiscalErrors.contacto_cobranza_nombre}</p>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Correo de cobranza *</Label>
+                    <Input type="email" value={customerForm.contacto_cobranza_email} onChange={(e) => setCustomerForm(f => ({ ...f, contacto_cobranza_email: e.target.value }))} className="mt-1" />
+                    {customerFiscalErrors.contacto_cobranza_email && <p className="text-xs text-red-600 mt-1">{customerFiscalErrors.contacto_cobranza_email}</p>}
+                  </div>
+                  <div>
+                    <Label>Celular *</Label>
+                    <Input value={customerForm.contacto_cobranza_celular} onChange={(e) => setCustomerForm(f => ({ ...f, contacto_cobranza_celular: e.target.value }))} className="mt-1" />
+                    {customerFiscalErrors.contacto_cobranza_celular && <p className="text-xs text-red-600 mt-1">{customerFiscalErrors.contacto_cobranza_celular}</p>}
+                  </div>
+                </div>
+              </div>
               <div className="grid grid-cols-3 gap-3">
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={customerForm.tiene_factoraje} onCheckedChange={(v) => setCustomerForm(f => ({ ...f, tiene_factoraje: v === true }))} />
@@ -1424,19 +1496,30 @@ export function MasterListsPageClient() {
                   regimen: customerForm.regimen || null,
                   direccion: customerForm.direccion.trim() || null,
                   departamento: customerForm.departamento || null,
+                  contacto_cobranza_nombre: customerForm.contacto_cobranza_nombre,
+                  contacto_cobranza_email: customerForm.contacto_cobranza_email,
+                  contacto_cobranza_celular: customerForm.contacto_cobranza_celular,
                 }
-                if (mustRequireFiscal(payload, editingCustomer)) {
-                  const fiscalErrors = validateFiscal(payload)
-                  setCustomerFiscalErrors(fiscalErrors)
-                  if (Object.keys(fiscalErrors).length > 0) return
-                }
+                const fiscalErrors = mustRequireFiscal(payload, editingCustomer) ? validateFiscal(payload) : {}
+                const collectionsErrors = validateCollectionsContact(payload)
+                const billingEmailError = validateBillingEmail(payload.email, false)
+                const allErrors = { ...(billingEmailError ? { email: billingEmailError } : {}), ...fiscalErrors, ...collectionsErrors }
+                setCustomerFiscalErrors(allErrors)
+                if (Object.keys(allErrors).length > 0) return
                 try {
-                  const { alegra } = editingCustomer
+                  const { alegra, sheet } = editingCustomer
                     ? await updateCustomer(editingCustomer.id, payload)
                     : await createCustomer(payload)
                   const refreshed = await getCustomers()
                   setCustomers(refreshed || [])
                   setCustomerDialogOpen(false)
+                  if (sheet.status === 'error') {
+                    toast({
+                      title: 'Cliente guardado, pero no se pudo sincronizar con el modelo',
+                      description: sheet.error,
+                      variant: 'destructive',
+                    })
+                  }
                   toast(alegraResultMessage(
                     `Cliente "${payload.nombre_cliente}" ${editingCustomer ? 'actualizado' : 'creado'}`,
                     alegra,

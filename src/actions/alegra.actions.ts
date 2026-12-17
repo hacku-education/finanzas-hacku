@@ -7,6 +7,7 @@ import { ALEGRA_ERROR_MARKER, resolveAlegraItems, userObservationsForAlegra } fr
 import { revalidatePath } from 'next/cache'
 import { SOCIEDADES } from '@/lib/constants'
 import { splitNombrePersona, TIPOS_ID_EXTRANJEROS } from '@/lib/alegra-fiscal'
+import { validateBillingEmail } from '@/lib/customer-contact'
 // Cliente HTTP compartido (mismo formato de error; reintenta GET ante 429/5xx).
 import { alegraFetch } from '@/lib/alegra-client'
 
@@ -402,7 +403,17 @@ export async function createAlegraInvoiceRequest(data: {
   es_cliente_nuevo?: boolean
   canal_origen?: 'hacku' | 'hunter' | null
   meses_facturados?: number | null
+  // Billing email used on this request (migration 052, spec 005).
+  correo_factura?: string | null
 }, options?: { useServiceRole?: boolean }) {
+  // Required when the form sends a request that will create the invoice in
+  // Alegra (status 'borrador'); optional but must be valid if provided
+  // otherwise (FR-010/051). Callers that don't send the field at all (the
+  // recurring-invoices cron) rely on the email already on the Alegra contact.
+  const correoRequired = data.status === 'borrador' && data.correo_factura !== undefined
+  const correoError = validateBillingEmail(data.correo_factura, correoRequired)
+  if (correoError) throw new Error(`Correo de factura electrónica: ${correoError}`)
+
   // Server-to-server callers (e.g. the recurring-invoices cron) have no user
   // session, so they must use the service-role client to satisfy the
   // `authenticated`-only RLS policy on alegra_invoice_requests. UI callers omit
@@ -438,6 +449,7 @@ export async function createAlegraInvoiceRequest(data: {
       es_cliente_nuevo: data.es_cliente_nuevo ?? false,
       canal_origen: data.canal_origen ?? null,
       meses_facturados: data.meses_facturados ?? null,
+      correo_factura: data.correo_factura?.trim() || null,
     })
     .select()
     .single()

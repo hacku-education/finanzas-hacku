@@ -50,6 +50,8 @@ import {
   sendDiferidoToSheets,
   sendSlackNewRequestNotification,
 } from '@/actions/alegra.actions'
+import { getCustomerBillingEmail, applyBillingEmailChange } from '@/actions/customers.actions'
+import { validateBillingEmail } from '@/lib/customer-contact'
 import { getVendedores, getAliados, getPlanes } from '@/actions/master-lists.actions'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { getActiveItems } from '@/actions/item-commission-config.actions'
@@ -104,6 +106,12 @@ export function AlegraInvoiceRequestForm({
 
   // Ref to suppress client search after selection
   const clientJustSelectedRef = useRef(false)
+
+  // Billing email preloaded on client selection (spec 005, US3): compared at
+  // submit time (trim + lowercase) to detect whether the user changed it.
+  const precargadoCorreoRef = useRef('')
+  // Ignores a billing-email preload that resolves after another client was picked.
+  const billingEmailLookupRef = useRef(0)
 
   // Tipo de documento Alegra
   const [tipoDocumento, setTipoDocumento] = useState<'factura' | 'orden_servicio'>('factura')
@@ -185,6 +193,7 @@ export function AlegraInvoiceRequestForm({
       solicitante_email: userEmail,
       solicitante_nombre: userName,
       oc_numero: '',
+      correo_factura: '',
     },
   })
 
@@ -233,7 +242,12 @@ export function AlegraInvoiceRequestForm({
   // Reset client and auto-set currency when sociedad changes
   useEffect(() => {
     form.setValue('alegra_client_id', '')
+    billingEmailLookupRef.current++
+    form.setValue('correo_factura', '')
+    precargadoCorreoRef.current = ''
     form.setValue('alegra_client_name', '')
+    form.setValue('correo_factura', '')
+    precargadoCorreoRef.current = ''
     setClientSearch('')
     setClients([])
     setShowClientResults(false)
@@ -372,13 +386,38 @@ export function AlegraInvoiceRequestForm({
     trimmedClientSearch.length >= 2 &&
     !clients.some((c: any) => String(c.name).trim().toLowerCase() === trimmedClientSearch.toLowerCase())
 
-  function handleSelectClient(client: any) {
+  async function handleSelectClient(client: any) {
     form.setValue('alegra_client_id', String(client.id))
     form.setValue('alegra_client_name', client.name)
     clientJustSelectedRef.current = true
     setClientSearch(client.name)
     setShowClientResults(false)
     setClients([])
+
+    // Preload the billing email (spec 005, US3/FR-007): from the Alegra
+    // contact search result for hackÜ SAS, falling back to the linked app
+    // customer; by app customer name for other sociedades.
+    form.setValue('correo_factura', '')
+    precargadoCorreoRef.current = ''
+    const lookupId = ++billingEmailLookupRef.current
+    const isRealClient = client.id && client.id !== 'manual' && client.id !== 'nuevo'
+    try {
+      let email = ''
+      if (isSAS) {
+        email = client.email || ''
+        if (!email && isRealClient) {
+          email = await getCustomerBillingEmail({ alegraContactId: String(client.id) })
+        }
+      } else {
+        email = await getCustomerBillingEmail({ name: client.name })
+      }
+      // Stale: another client was picked, or the user already typed an email.
+      if (lookupId !== billingEmailLookupRef.current || form.getValues('correo_factura')) return
+      form.setValue('correo_factura', email)
+      precargadoCorreoRef.current = email
+    } catch (e) {
+      console.error('[BillingEmail] preload failed:', e)
+    }
   }
 
   function handleSelectItem(index: number, itemId: string) {
@@ -412,6 +451,23 @@ export function AlegraInvoiceRequestForm({
   }
 
   async function handleSubmit(data: AlegraInvoiceRequestFormData) {
+    // shouldSendToAlegra determines whether correo_factura is mandatory (FR-010) and
+    // whether a draft/remission gets created in Alegra — computed once, reused below.
+    const isHackuSAS = data.sociedad === 'hackÜ SAS'
+    const shouldSendToAlegra = isHackuSAS && !esClienteNuevo && !generarLinkPago
+
+    // Validate the billing email (spec 005, FR-010/US3-AC4/AC5).
+    const correoFacturaError = validateBillingEmail(data.correo_factura, shouldSendToAlegra)
+    if (correoFacturaError) {
+      form.setError('correo_factura', { type: 'manual', message: correoFacturaError })
+      toast({
+        title: 'Correo de factura electrónica',
+        description: correoFacturaError,
+        variant: 'destructive',
+      })
+      return
+    }
+
     // Validate: if "item nuevo" is selected, observaciones is required
     if (hasItemNuevo && (!data.observaciones || data.observaciones.trim().length < 10)) {
       toast({
@@ -446,7 +502,34 @@ export function AlegraInvoiceRequestForm({
       }
     }
 
+    // Billing-email change (spec 005, US3-AC6/7, FR-009): applied BEFORE anything
+    // else is created. For hackÜ SAS going to Alegra, this updates the Alegra
+    // contact first; if that fails, abort the whole submit (nothing is created,
+    // the form stays intact so the user can retry).
+    // Lock the submit button before the first network call: a second click
+    // while Alegra is answering must not start a second submit.
     setSubmitting(true)
+    const normalizedPrecargado = precargadoCorreoRef.current.trim().toLowerCase()
+    const normalizedCorreo = (data.correo_factura ?? '').trim().toLowerCase()
+    if (normalizedCorreo && normalizedCorreo !== normalizedPrecargado) {
+      try {
+        await applyBillingEmailChange({
+          sociedad: data.sociedad,
+          alegraContactId: isHackuSAS ? data.alegra_client_id : undefined,
+          clientName: data.alegra_client_name,
+          email: data.correo_factura as string,
+        })
+      } catch (e: any) {
+        toast({
+          title: 'No se pudo actualizar el correo en Alegra',
+          description: e?.message || 'Error al actualizar el contacto en Alegra. Intenta de nuevo.',
+          variant: 'destructive',
+        })
+        setSubmitting(false)
+        return
+      }
+    }
+
     try {
       // 1. Upload OC file if present
       let ocUrl: string | undefined
@@ -460,8 +543,6 @@ export function AlegraInvoiceRequestForm({
 
       // 2. Only create draft in Alegra for hackÜ SAS and non-new clients
       let alegraInvoiceId: string | null = null
-      const isHackuSAS = data.sociedad === 'hackÜ SAS'
-      const shouldSendToAlegra = isHackuSAS && !esClienteNuevo && !generarLinkPago
 
       let alegraError = ''
       let slackWarning = ''
@@ -594,6 +675,7 @@ export function AlegraInvoiceRequestForm({
         es_cliente_nuevo: esClienteNuevo,
         canal_origen: esClienteNuevo && (canalOrigen === 'hacku' || canalOrigen === 'hunter') ? canalOrigen : null,
         meses_facturados: esClienteNuevo && mesesFacturados !== '' ? Number(mesesFacturados) : null,
+        correo_factura: data.correo_factura || null,
       })
 
       // Save razón social → hackÜ cliente mapping (if cliente nuevo)
@@ -741,6 +823,7 @@ export function AlegraInvoiceRequestForm({
         variant: hasWarning ? 'destructive' : 'default',
       })
       form.reset()
+      precargadoCorreoRef.current = ''
       setClientSearch('')
       setOcFile(null)
       setEsClienteNuevo(false)
@@ -818,6 +901,8 @@ export function AlegraInvoiceRequestForm({
                   if (checked) {
                     form.setValue('alegra_client_id', 'nuevo')
                     form.setValue('alegra_client_name', '')
+                    form.setValue('correo_factura', '')
+                    precargadoCorreoRef.current = ''
                     setClientSearch('')
                   }
                 }}
@@ -963,6 +1048,24 @@ export function AlegraInvoiceRequestForm({
                 />
               </div>
             )}
+
+            {/* Billing email (spec 005, US3/FR-007): prefilled when the client is
+                picked, editable. Required only when the request goes to Alegra. */}
+            <FormField
+              control={form.control}
+              name="correo_factura"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    Correo de factura electrónica{isSAS && !esClienteNuevo && !generarLinkPago ? ' *' : ''}
+                  </FormLabel>
+                  <FormControl>
+                    <Input type="email" placeholder="correo@cliente.com" {...field} value={field.value ?? ''} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             {/* Fechas */}
             <div className="grid grid-cols-2 gap-4">

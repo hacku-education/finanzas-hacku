@@ -99,6 +99,29 @@ generar documentos reales. La pantalla muestra siempre el modo activo (azul "Sim
 `ALEGRA_API_EMAIL`, `ALEGRA_API_TOKEN`, `OPENAI_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
+---
+
+## Variables de entorno: Sincronización con el modelo financiero («Customer List»)
+
+Requeridas por **spec 005-contacto-cobranza-clientes** para que guardar un cliente
+actualice la hoja «hackU Financial Model V2 Auto» (pestaña «Customer List»).
+
+Crearlas en Vercel → *Settings → Environment Variables*, en **Production** y **Preview**.
+
+| Variable | Obligatoria | Qué es |
+|---|---|---|
+| `GOOGLE_SA_CLIENT_EMAIL` | Sí | Email de la cuenta de servicio de Google (termina en `...iam.gserviceaccount.com`) |
+| `GOOGLE_SA_PRIVATE_KEY` | Sí | Private key de esa cuenta de servicio (JSON de la cuenta de servicio), con los saltos de línea escapados como `\n` |
+| `CUSTOMER_LIST_SPREADSHEET_ID` | Sí | `1jA_nNMOE41C34cOMgwP6bD-fta_beuVS5TRPbZhsGus` |
+
+Sin estas 3 variables, el cliente se guarda igual en la app; solo se avisa que no se
+pudo sincronizar con el modelo y queda el error en el cliente para reintentar (FR-012).
+
+**Importante:** la cuenta de servicio debe estar compartida como **editor** de la
+hoja (la hoja es de jeremy@hacku.co — alguien con permiso de edición debe
+compartirla con el email de `GOOGLE_SA_CLIENT_EMAIL`). Nunca local/QA apuntan a la
+hoja real salvo que se configure a propósito.
+
 ### Además de las variables
 
 1. Ejecutar la migración `supabase/migrations/051_purchase_documents.sql` en el SQL Editor de Supabase.

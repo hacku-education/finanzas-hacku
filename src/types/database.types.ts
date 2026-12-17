@@ -41,6 +41,7 @@ export type Database = {
           fecha_facturacion: string | null
           created_at: string
           updated_at: string
+          correo_factura: string | null
         }
         Insert: {
           id?: string
@@ -72,6 +73,7 @@ export type Database = {
           fecha_facturacion?: string | null
           created_at?: string
           updated_at?: string
+          correo_factura?: string | null
         }
         Update: {
           id?: string
@@ -103,6 +105,7 @@ export type Database = {
           fecha_facturacion?: string | null
           created_at?: string
           updated_at?: string
+          correo_factura?: string | null
         }
         Relationships: []
       }
@@ -174,6 +177,10 @@ export type Database = {
           departamento: string | null
           alegra_contact_id: string | null
           alegra_sync_error: string | null
+          contacto_cobranza_nombre: string | null
+          contacto_cobranza_email: string | null
+          contacto_cobranza_celular: string | null
+          modelo_sync_error: string | null
         }
         Insert: {
           id?: string
@@ -197,6 +204,10 @@ export type Database = {
           departamento?: string | null
           alegra_contact_id?: string | null
           alegra_sync_error?: string | null
+          contacto_cobranza_nombre?: string | null
+          contacto_cobranza_email?: string | null
+          contacto_cobranza_celular?: string | null
+          modelo_sync_error?: string | null
         }
         Update: {
           id?: string
@@ -220,6 +231,10 @@ export type Database = {
           departamento?: string | null
           alegra_contact_id?: string | null
           alegra_sync_error?: string | null
+          contacto_cobranza_nombre?: string | null
+          contacto_cobranza_email?: string | null
+          contacto_cobranza_celular?: string | null
+          modelo_sync_error?: string | null
         }
         Relationships: []
       }
