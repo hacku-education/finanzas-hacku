@@ -45,7 +45,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => mockCreateClient(),
 }))
 
-import { createCustomer, updateCustomer, applyBillingEmailChange, getCustomerBillingEmail } from './customers.actions'
+import { createCustomer, updateCustomer, applyBillingEmailChange, getCustomerBillingEmail, getCustomers } from './customers.actions'
 
 const VALID_COLLECTIONS = {
   contacto_cobranza_nombre: 'Ana Pérez',
@@ -216,5 +216,24 @@ describe('getCustomerBillingEmail — names with punctuation', () => {
     const email = await getCustomerBillingEmail({ name: 'ZZ PRUEBA COBRANZA (BORRAR)' })
     expect(email).toBe('facturas@prueba.test')
     expect(builder.ilike).toHaveBeenCalledWith('nombre_cliente', '%COBRANZA%')
+  })
+})
+
+describe('getCustomers — more than 1000 customers', () => {
+  it('reads every page instead of stopping at the 1000-row API limit', async () => {
+    const rows = Array.from({ length: 1020 }, (_, i) => ({ id: String(i), nombre_cliente: `C${String(i).padStart(4, '0')}` }))
+    const ranges: Array<[number, number]> = []
+    mockFrom.mockImplementation(() => {
+      const builder: any = {}
+      for (const m of ['select', 'order', 'eq', 'or']) builder[m] = vi.fn(() => builder)
+      builder.range = vi.fn((from: number, to: number) => {
+        ranges.push([from, to])
+        return Promise.resolve({ data: rows.slice(from, to + 1), error: null })
+      })
+      return builder
+    })
+    const result = await getCustomers()
+    expect(result).toHaveLength(1020)
+    expect(ranges).toEqual([[0, 999], [1000, 1999]])
   })
 })
