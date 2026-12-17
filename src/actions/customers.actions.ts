@@ -11,6 +11,11 @@ import { validateCollectionsContact, validateBillingEmail, trimCollectionsContac
 import { syncCustomerToModel, type ModelSyncResult } from '@/lib/customer-model-sync'
 import type { CustomerForSync } from '@/lib/customer-list-sync'
 
+// PostgREST returns at most 1000 rows per request (Supabase max_rows), so
+// the full list is read in pages; without this, customers past the first
+// 1000 (alphabetically) never showed up in Clientes.
+const CUSTOMERS_PAGE_SIZE = 1000
+
 export async function getCustomers(filters?: {
   sociedadCliente?: string
   kam?: string
@@ -19,25 +24,36 @@ export async function getCustomers(filters?: {
 }) {
   const supabase = await createClient()
 
-  let query = (supabase as any)
-    .from('customers')
-    .select('*')
-    .order('nombre_cliente', { ascending: true })
+  function buildQuery() {
+    let query = (supabase as any)
+      .from('customers')
+      .select('*')
+      .order('nombre_cliente', { ascending: true })
+      // Tie-breaker so pages never overlap or skip rows with the same name.
+      .order('id', { ascending: true })
 
-  if (filters?.sociedadCliente) query = query.eq('sociedad_cliente', filters.sociedadCliente)
-  if (filters?.kam) query = query.eq('kam_responsable', filters.kam)
-  if (filters?.tieneFactoraje !== undefined) query = query.eq('tiene_factoraje', filters.tieneFactoraje)
-  if (filters?.search) {
-    // Sanitize to prevent PostgREST filter-grammar injection (see commission-math).
-    const safeSearch = sanitizePostgrestValue(filters.search)
-    query = query.or(
-      `nombre_cliente.ilike.%${safeSearch}%,kam_responsable.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`
-    )
+    if (filters?.sociedadCliente) query = query.eq('sociedad_cliente', filters.sociedadCliente)
+    if (filters?.kam) query = query.eq('kam_responsable', filters.kam)
+    if (filters?.tieneFactoraje !== undefined) query = query.eq('tiene_factoraje', filters.tieneFactoraje)
+    if (filters?.search) {
+      // Sanitize to prevent PostgREST filter-grammar injection (see commission-math).
+      const safeSearch = sanitizePostgrestValue(filters.search)
+      query = query.or(
+        `nombre_cliente.ilike.%${safeSearch}%,kam_responsable.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`
+      )
+    }
+    return query
   }
 
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return data || []
+  const all: any[] = []
+  for (let from = 0; ; from += CUSTOMERS_PAGE_SIZE) {
+    const { data, error } = await buildQuery().range(from, from + CUSTOMERS_PAGE_SIZE - 1)
+    if (error) throw new Error(error.message)
+    const page = data || []
+    all.push(...page)
+    if (page.length < CUSTOMERS_PAGE_SIZE) break
+  }
+  return all
 }
 
 export type AlegraSyncResult =
