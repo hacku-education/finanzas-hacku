@@ -8,6 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { SOCIEDADES } from '@/lib/constants'
 import { splitNombrePersona, TIPOS_ID_EXTRANJEROS } from '@/lib/alegra-fiscal'
 import { validateBillingEmail } from '@/lib/customer-contact'
+import { incomeDocRef } from '@/lib/alegra-invoice-number'
 // Cliente HTTP compartido (mismo formato de error; reintenta GET ante 429/5xx).
 import { alegraFetch } from '@/lib/alegra-client'
 import { fetchAllRows } from '@/lib/supabase/fetch-all'
@@ -639,8 +640,10 @@ export async function createIncomeInvoiceFromRequest(requestId: string) {
     return null
   }
 
-  // Check if already created (avoid duplicates) using numero_documento
-  const docRef = request.alegra_numero_factura || (request.alegra_invoice_id ? `Alegra-${request.alegra_invoice_id}` : null)
+  // Check if already created (avoid duplicates) using numero_documento.
+  // Never the DIAN resolution text: it's the same for every invoice and made
+  // every hackÜ SAS invoice look like a duplicate of the first one.
+  const docRef = incomeDocRef(request)
   if (docRef) {
     const { data: existing } = await (supabase as any)
       .from('income_invoices')

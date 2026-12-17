@@ -41,6 +41,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { SOCIEDADES } from '@/lib/constants'
+import { alegraInvoiceNumber } from '@/lib/alegra-invoice-number'
 
 type AlegraInvoiceRequest = {
   id: string
@@ -281,7 +282,7 @@ export function AlegraInvoicesTable({ initialData, userEmail, userName }: Alegra
       if (newStatus !== item.status) {
         await updateAlegraRequestStatus(item.id, newStatus, {
           alegra_pdf_url: pdfUrl || undefined,
-          alegra_numero_factura: alegraInvoice?.numberTemplate?.text || undefined,
+          alegra_numero_factura: alegraInvoiceNumber(alegraInvoice?.numberTemplate) || undefined,
           alegra_client_name: alegraClientName || undefined,
         })
         setData((prev) => prev.map((r) => r.id === item.id ? { ...r, status: newStatus, alegra_pdf_url: pdfUrl || r.alegra_pdf_url } : r))
