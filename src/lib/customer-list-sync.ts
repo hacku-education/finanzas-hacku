@@ -222,3 +222,33 @@ export function planCustomerListWrite(
   writes.push(cellWrite(colCorreoFactura, newRowNumber, correoFactura))
   return writes
 }
+
+/** A1 column letter(s) -> 0-based column index (inverse of colLetter). */
+function colIndex(letters: string): number {
+  let n = 0
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64)
+  return n - 1
+}
+
+/**
+ * Splits a plan into in-place writes and the new row (if any). The new row is
+ * sent with the Sheets "append" call instead of a fixed row number: two
+ * customers created at the same time both read the same row count, and
+ * writing both at `values.length + 1` made one overwrite the other.
+ */
+export function splitNewRowForAppend(
+  writes: SheetCellWrite[],
+  newRowNumber: number
+): { updates: SheetCellWrite[]; appendRow: string[] | null } {
+  const updates: SheetCellWrite[] = []
+  const cells: Array<[number, string]> = []
+  for (const w of writes) {
+    const m = w.range.match(/!([A-Z]+)(\d+)$/)
+    if (m && Number(m[2]) === newRowNumber) cells.push([colIndex(m[1]), w.values[0][0]])
+    else updates.push(w)
+  }
+  if (cells.length === 0) return { updates, appendRow: null }
+  const row: string[] = new Array(Math.max(...cells.map(([i]) => i)) + 1).fill('')
+  for (const [i, v] of cells) row[i] = v
+  return { updates, appendRow: row }
+}
