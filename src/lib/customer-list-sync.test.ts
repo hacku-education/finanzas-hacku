@@ -80,7 +80,7 @@ describe('planCustomerListWrite — existing row', () => {
     expect(cellAt(writes, "'Customer List'!Z2")).toBe('+57 300 123 4567') // WhatsApp
     expect(cellAt(writes, "'Customer List'!AA2")).toBe('Ana Pérez') // Nombre contacto
     expect(cellAt(writes, "'Customer List'!AB2")).toBe('ana@acme.com') // Correo contacto
-    expect(cellAt(writes, "'Customer List'!AE2")).toBe('900123456-7') // Identificación fiscal (new col)
+    expect(cellAt(writes, "'Customer List'!AE2")).toBe('900123456-7') // NIT (new col)
     expect(cellAt(writes, "'Customer List'!AF2")).toBe('facturacion@acme.com') // Correo factura (new col)
     // No new row was added.
     expect(writes.some((w) => w.range.endsWith('!A3'))).toBe(false)
@@ -181,7 +181,7 @@ describe('planCustomerListWrite — optional headers (US4-AC4)', () => {
   it('creates the 2 missing headers at the end of row 1, in order', () => {
     const values = [HEADERS, emptyRow()]
     const writes = planCustomerListWrite(values, baseCustomer({ nombre_cliente: 'Acme Corp' }))
-    expect(cellAt(writes, "'Customer List'!AE1")).toBe('Identificación fiscal')
+    expect(cellAt(writes, "'Customer List'!AE1")).toBe('NIT')
     expect(cellAt(writes, "'Customer List'!AF1")).toBe('Correo factura electrónica')
   })
 
@@ -194,6 +194,20 @@ describe('planCustomerListWrite — optional headers (US4-AC4)', () => {
     const writes = planCustomerListWrite(values, baseCustomer({ nombre_cliente: '' }))
     expect(writes.some((w) => w.range.startsWith("'Customer List'!AE1"))).toBe(false)
     expect(writes.some((w) => w.range.startsWith("'Customer List'!AF1"))).toBe(false)
+  })
+})
+
+describe('planCustomerListWrite — current sheet layout (2026-12-17)', () => {
+  // Real row 1 read from the model on 2026-12-17: "NIT" and "Correo factura
+  // electrónica" already exist; "Industria del cliente" and "Plan actual" are blank.
+  const CURRENT = ['Nombre hackU', 'Sociedad del cliente', 'País', 'Ciudad', 'NIT', 'KAM Responsable', 'Hunter Responsable', 'Telefono', '', '', '', '', '', '', 'Fecha de inicio', '', '', '', 'Validación de nombre', '', 'Factoraje', 'Comentarios factoraje o pronto pago', 'Sociedad hackÜ (factura)', 'Moneda habitual', 'Días de pago (condición)', 'WhatsApp', 'Nombre del contacto que coordina pagos', 'Correo electronico del contacto que coordina los pagos', 'Correo factura electrónica']
+
+  it('reuses the NIT and billing email columns and skips blank headers on a new row', () => {
+    const writes = planCustomerListWrite([CURRENT], baseCustomer({ nombre_cliente: 'Acme Corp', numero_identificacion: '900123456', tipo_identificacion: 'NIT', dv: '7' }))
+    expect(writes.some((w) => w.range.endsWith('1'))).toBe(false) // no header created
+    expect(cellAt(writes, "'Customer List'!E2")).toBe('900123456-7') // NIT
+    expect(cellAt(writes, "'Customer List'!AB2")).toBeDefined() // collections email
+    expect(cellAt(writes, "'Customer List'!AC2")).toBeDefined() // billing email
   })
 })
 

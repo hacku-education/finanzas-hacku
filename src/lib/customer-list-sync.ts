@@ -129,34 +129,35 @@ export function planCustomerListWrite(
     'correo electronico del contacto',
     { prefix: true }
   )
-  const colSociedadCliente = requireHeaderIndex(headers, 'Sociedad del cliente', 'sociedad del cliente')
-  const colPais = requireHeaderIndex(headers, 'País', 'pais')
-  const colCiudad = requireHeaderIndex(headers, 'Ciudad', 'ciudad')
-  const colIndustria = requireHeaderIndex(headers, 'Industria del cliente', 'industria del cliente')
-  const colKam = requireHeaderIndex(headers, 'KAM Responsable', 'kam responsable')
-  const colPlan = requireHeaderIndex(headers, 'Plan actual', 'plan actual')
-  const colFactoraje = requireHeaderIndex(headers, 'Factoraje', 'factoraje')
-  const colComentariosFactoraje = requireHeaderIndex(
-    headers,
-    'Comentarios factoraje o pronto pago',
-    'comentarios factoraje o pronto pago'
-  )
-  const colSociedadHackuFactura = requireHeaderIndex(headers, 'Sociedad hackÜ (factura)', 'sociedad hacku (factura)')
+  // Columns only written when appending a new row. The finance team edits
+  // this tab by hand (e.g. blanked "Industria del cliente" and "Plan actual"
+  // on 2026-12-17), so a missing one is skipped instead of failing the sync.
+  const colSociedadCliente = findHeaderIndex(headers, 'sociedad del cliente')
+  const colPais = findHeaderIndex(headers, 'pais')
+  const colCiudad = findHeaderIndex(headers, 'ciudad')
+  const colIndustria = findHeaderIndex(headers, 'industria del cliente')
+  const colKam = findHeaderIndex(headers, 'kam responsable')
+  const colPlan = findHeaderIndex(headers, 'plan actual')
+  const colFactoraje = findHeaderIndex(headers, 'factoraje')
+  const colComentariosFactoraje = findHeaderIndex(headers, 'comentarios factoraje o pronto pago')
+  const colSociedadHackuFactura = findHeaderIndex(headers, 'sociedad hacku (factura)')
 
   // The 2 billing columns may not exist yet: create them at the end of row 1
-  // (US4-AC4). Order matters: Identificación fiscal first, then Correo
-  // factura electrónica, as listed in the spec.
+  // (US4-AC4). The tax ID column is "NIT" in the sheet (older layouts may use
+  // "Identificación fiscal"); a missing one is created as "NIT".
   let workingHeadersLength = headers.length
-  function ensureOptionalHeader(label: string, normalizedTarget: string): number {
-    const idx = findHeaderIndex(headers, normalizedTarget)
-    if (idx >= 0) return idx
+  function ensureOptionalHeader(label: string, normalizedTargets: string[]): number {
+    for (const target of normalizedTargets) {
+      const idx = findHeaderIndex(headers, target)
+      if (idx >= 0) return idx
+    }
     const newIdx = workingHeadersLength
     workingHeadersLength += 1
     writes.push({ range: `${QUOTED_SHEET_NAME}!${colLetter(newIdx)}1`, values: [[label]] })
     return newIdx
   }
-  const colIdentificacionFiscal = ensureOptionalHeader('Identificación fiscal', 'identificacion fiscal')
-  const colCorreoFactura = ensureOptionalHeader('Correo factura electrónica', 'correo factura electronica')
+  const colIdentificacionFiscal = ensureOptionalHeader('NIT', ['nit', 'identificacion fiscal'])
+  const colCorreoFactura = ensureOptionalHeader('Correo factura electrónica', ['correo factura electronica'])
 
   const celular = customer.contacto_cobranza_celular?.trim() ?? ''
   const contactoNombre = customer.contacto_cobranza_nombre?.trim() ?? ''
@@ -197,15 +198,18 @@ export function planCustomerListWrite(
   // Not found by either name: append a brand-new row.
   const newRowNumber = values.length + 1
   writes.push(cellWrite(colNombreHackU, newRowNumber, customer.nombre_cliente))
-  writes.push(cellWrite(colSociedadCliente, newRowNumber, computeSociedadDelCliente(customer)))
-  writes.push(cellWrite(colPais, newRowNumber, customer.pais?.trim() ?? ''))
-  writes.push(cellWrite(colCiudad, newRowNumber, customer.ciudad?.trim() ?? ''))
-  writes.push(cellWrite(colIndustria, newRowNumber, customer.industria?.trim() ?? ''))
-  writes.push(cellWrite(colKam, newRowNumber, customer.kam_responsable?.trim() ?? ''))
-  writes.push(cellWrite(colPlan, newRowNumber, customer.plan_actual?.trim() ?? ''))
-  writes.push(cellWrite(colFactoraje, newRowNumber, computeFactorajeValue(customer)))
-  writes.push(cellWrite(colComentariosFactoraje, newRowNumber, customer.comentarios_factoraje?.trim() ?? ''))
-  writes.push(cellWrite(colSociedadHackuFactura, newRowNumber, customer.sociedad_cliente?.trim() ?? ''))
+  const pushIfPresent = (col: number, value: string) => {
+    if (col >= 0) writes.push(cellWrite(col, newRowNumber, value))
+  }
+  pushIfPresent(colSociedadCliente, computeSociedadDelCliente(customer))
+  pushIfPresent(colPais, customer.pais?.trim() ?? '')
+  pushIfPresent(colCiudad, customer.ciudad?.trim() ?? '')
+  pushIfPresent(colIndustria, customer.industria?.trim() ?? '')
+  pushIfPresent(colKam, customer.kam_responsable?.trim() ?? '')
+  pushIfPresent(colPlan, customer.plan_actual?.trim() ?? '')
+  pushIfPresent(colFactoraje, computeFactorajeValue(customer))
+  pushIfPresent(colComentariosFactoraje, customer.comentarios_factoraje?.trim() ?? '')
+  pushIfPresent(colSociedadHackuFactura, customer.sociedad_cliente?.trim() ?? '')
   writes.push(cellWrite(colWhatsapp, newRowNumber, celular))
   writes.push(cellWrite(colContactoNombre, newRowNumber, contactoNombre))
   writes.push(cellWrite(colContactoCorreo, newRowNumber, contactoCorreo))
