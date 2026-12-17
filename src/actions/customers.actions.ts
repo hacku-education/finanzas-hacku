@@ -356,7 +356,11 @@ export async function applyBillingEmailChange(params: {
   }
 
   if (isSAS && hasRealAlegraContact) {
-    await (supabase as any).from('customers').update({ email }).eq('alegra_contact_id', params.alegraContactId)
+    const { error: updateError } = await (supabase as any)
+      .from('customers')
+      .update({ email })
+      .eq('alegra_contact_id', params.alegraContactId)
+    if (updateError) throw new Error(`No se pudo guardar el correo en el cliente: ${updateError.message}`)
   } else if (params.clientName?.trim()) {
     const target = normalizeCustomerName(params.clientName)
     const safe = sanitizePostgrestValue(params.clientName)
@@ -366,7 +370,10 @@ export async function applyBillingEmailChange(params: {
       .ilike('nombre_cliente', `%${safe}%`)
       .limit(20)
     const match = (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target)
-    if (match) await (supabase as any).from('customers').update({ email }).eq('id', match.id)
+    if (match) {
+      const { error: updateError } = await (supabase as any).from('customers').update({ email }).eq('id', match.id)
+      if (updateError) throw new Error(`No se pudo guardar el correo en el cliente: ${updateError.message}`)
+    }
   }
 
   revalidatePath('/customers')

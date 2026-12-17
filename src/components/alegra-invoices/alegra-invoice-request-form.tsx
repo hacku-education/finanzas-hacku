@@ -110,6 +110,8 @@ export function AlegraInvoiceRequestForm({
   // Billing email preloaded on client selection (spec 005, US3): compared at
   // submit time (trim + lowercase) to detect whether the user changed it.
   const precargadoCorreoRef = useRef('')
+  // Ignores a billing-email preload that resolves after another client was picked.
+  const billingEmailLookupRef = useRef(0)
 
   // Tipo de documento Alegra
   const [tipoDocumento, setTipoDocumento] = useState<'factura' | 'orden_servicio'>('factura')
@@ -240,6 +242,9 @@ export function AlegraInvoiceRequestForm({
   // Reset client and auto-set currency when sociedad changes
   useEffect(() => {
     form.setValue('alegra_client_id', '')
+    billingEmailLookupRef.current++
+    form.setValue('correo_factura', '')
+    precargadoCorreoRef.current = ''
     form.setValue('alegra_client_name', '')
     form.setValue('correo_factura', '')
     precargadoCorreoRef.current = ''
@@ -394,6 +399,7 @@ export function AlegraInvoiceRequestForm({
     // customer; by app customer name for other sociedades.
     form.setValue('correo_factura', '')
     precargadoCorreoRef.current = ''
+    const lookupId = ++billingEmailLookupRef.current
     const isRealClient = client.id && client.id !== 'manual' && client.id !== 'nuevo'
     try {
       let email = ''
@@ -405,6 +411,8 @@ export function AlegraInvoiceRequestForm({
       } else {
         email = await getCustomerBillingEmail({ name: client.name })
       }
+      // Stale: another client was picked, or the user already typed an email.
+      if (lookupId !== billingEmailLookupRef.current || form.getValues('correo_factura')) return
       form.setValue('correo_factura', email)
       precargadoCorreoRef.current = email
     } catch (e) {
@@ -498,6 +506,9 @@ export function AlegraInvoiceRequestForm({
     // else is created. For hackÜ SAS going to Alegra, this updates the Alegra
     // contact first; if that fails, abort the whole submit (nothing is created,
     // the form stays intact so the user can retry).
+    // Lock the submit button before the first network call: a second click
+    // while Alegra is answering must not start a second submit.
+    setSubmitting(true)
     const normalizedPrecargado = precargadoCorreoRef.current.trim().toLowerCase()
     const normalizedCorreo = (data.correo_factura ?? '').trim().toLowerCase()
     if (normalizedCorreo && normalizedCorreo !== normalizedPrecargado) {
@@ -514,11 +525,11 @@ export function AlegraInvoiceRequestForm({
           description: e?.message || 'Error al actualizar el contacto en Alegra. Intenta de nuevo.',
           variant: 'destructive',
         })
+        setSubmitting(false)
         return
       }
     }
 
-    setSubmitting(true)
     try {
       // 1. Upload OC file if present
       let ocUrl: string | undefined

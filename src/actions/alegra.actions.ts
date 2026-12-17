@@ -406,9 +406,12 @@ export async function createAlegraInvoiceRequest(data: {
   // Billing email used on this request (migration 052, spec 005).
   correo_factura?: string | null
 }, options?: { useServiceRole?: boolean }) {
-  // Required when the request will create the invoice in Alegra
-  // (status 'borrador'); optional but must be valid if provided otherwise (FR-010/051).
-  const correoError = validateBillingEmail(data.correo_factura, data.status === 'borrador')
+  // Required when the form sends a request that will create the invoice in
+  // Alegra (status 'borrador'); optional but must be valid if provided
+  // otherwise (FR-010/051). Callers that don't send the field at all (the
+  // recurring-invoices cron) rely on the email already on the Alegra contact.
+  const correoRequired = data.status === 'borrador' && data.correo_factura !== undefined
+  const correoError = validateBillingEmail(data.correo_factura, correoRequired)
   if (correoError) throw new Error(`Correo de factura electrónica: ${correoError}`)
 
   // Server-to-server callers (e.g. the recurring-invoices cron) have no user

@@ -56,6 +56,22 @@ describe('createAlegraInvoiceRequest — correo_factura validation (TC-051)', ()
     expect(result).toEqual({ id: 'req-1' })
   })
 
+  it('lets the recurring-invoices cron save a borrador without sending correo_factura', async () => {
+    const { createClient } = await import('@/lib/supabase/server')
+    ;(createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: () => ({
+        insert: () => ({
+          select: () => ({
+            single: () => Promise.resolve({ data: { id: 'req-cron' }, error: null }),
+          }),
+        }),
+      }),
+    })
+
+    const result = await createAlegraInvoiceRequest({ ...baseRequest, status: 'borrador' })
+    expect(result).toEqual({ id: 'req-cron' })
+  })
+
   it('rejects a non-borrador request with an invalid (but non-empty) correo_factura', async () => {
     await expect(
       createAlegraInvoiceRequest({ ...baseRequest, status: 'pendiente_aprobacion', correo_factura: 'ana@' })
