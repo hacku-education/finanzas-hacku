@@ -3,6 +3,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export async function getCommissions(filters?: {
   status?: string
@@ -12,17 +13,21 @@ export async function getCommissions(filters?: {
 }) {
   try {
     const supabase = await createClient()
-    let query = (supabase as any)
-      .from('vendor_commissions')
-      .select('*, income_invoices(razon_social_cliente, estado, moneda, numero_documento, fecha_pago_o_cobro, total_moneda_local, total_usd)')
-      .order('created_at', { ascending: false })
+    const buildQuery = () => {
+      let query = (supabase as any)
+        .from('vendor_commissions')
+        .select('*, income_invoices(razon_social_cliente, estado, moneda, numero_documento, fecha_pago_o_cobro, total_moneda_local, total_usd)')
+        .order('created_at', { ascending: false })
 
-    if (filters?.status) query = query.eq('status', filters.status)
-    if (filters?.beneficiario) query = query.eq('beneficiario_nombre', filters.beneficiario)
-    if (filters?.sociedad) query = query.eq('sociedad', filters.sociedad)
-    if (filters?.tipo) query = query.eq('tipo', filters.tipo)
+      if (filters?.status) query = query.eq('status', filters.status)
+      if (filters?.beneficiario) query = query.eq('beneficiario_nombre', filters.beneficiario)
+      if (filters?.sociedad) query = query.eq('sociedad', filters.sociedad)
+      if (filters?.tipo) query = query.eq('tipo', filters.tipo)
+      return query
+    }
 
-    const { data, error } = await query.limit(500)
+    // Was capped at 500: older commissions never showed up in Comisiones.
+    const { data, error } = await fetchAllRows(buildQuery)
     if (error) { console.warn('[Commissions]', error.message); return [] }
     return data || []
   } catch { return [] }
@@ -31,9 +36,11 @@ export async function getCommissions(filters?: {
 export async function getCommissionsSummary() {
   try {
     const supabase = await createClient()
-    const { data, error } = await (supabase as any)
-      .from('vendor_commissions')
-      .select('beneficiario_nombre, tipo, status, monto_comision_usd')
+    const { data, error } = await fetchAllRows(() =>
+      (supabase as any)
+        .from('vendor_commissions')
+        .select('id, beneficiario_nombre, tipo, status, monto_comision_usd')
+    )
 
     if (error) return { byVendedor: {}, totals: { pendiente: 0, por_pagar: 0, pagada: 0 } }
 
@@ -333,12 +340,14 @@ export async function syncCommissionStatuses() {
 
   try {
     // STEP 1: Sync commissions that HAVE income_invoice_id (FK join)
-    const { data: withFk, error: fkError } = await (supabase as any)
-      .from('vendor_commissions')
-      .select('id, status, income_invoice_id, income_invoices(estado, tiene_factoraje, fecha_cobro_factoring, fecha_pago_o_cobro)')
-      .neq('status', 'pagada')
-      .neq('status', 'anulada')
-      .not('income_invoice_id', 'is', null)
+    const { data: withFk, error: fkError } = await fetchAllRows(() =>
+      (supabase as any)
+        .from('vendor_commissions')
+        .select('id, status, income_invoice_id, income_invoices(estado, tiene_factoraje, fecha_cobro_factoring, fecha_pago_o_cobro)')
+        .neq('status', 'pagada')
+        .neq('status', 'anulada')
+        .not('income_invoice_id', 'is', null)
+    )
 
     if (fkError) {
       console.error('[syncCommissionStatuses] FK query error:', fkError.message)
@@ -373,12 +382,14 @@ export async function syncCommissionStatuses() {
     // STEP 2: Sync commissions WITHOUT income_invoice_id (backfilled, match by cliente_nombre)
     // FIX: include sociedad in the match key so that a paid invoice in one sociedad
     // cannot flip an unrelated commission belonging to a different sociedad (money bug).
-    const { data: withoutFk, error: noFkError } = await (supabase as any)
-      .from('vendor_commissions')
-      .select('id, status, cliente_nombre, sociedad')
-      .neq('status', 'pagada')
-      .neq('status', 'anulada')
-      .is('income_invoice_id', null)
+    const { data: withoutFk, error: noFkError } = await fetchAllRows(() =>
+      (supabase as any)
+        .from('vendor_commissions')
+        .select('id, status, cliente_nombre, sociedad')
+        .neq('status', 'pagada')
+        .neq('status', 'anulada')
+        .is('income_invoice_id', null)
+    )
 
     if (noFkError) {
       console.error('[syncCommissionStatuses] No-FK query error:', noFkError.message)

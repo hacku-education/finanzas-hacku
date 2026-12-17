@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { revalidatePath } from 'next/cache'
 import { recurringAmountUsd } from '@/lib/commission-math'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 /**
  * Normalize a name for robust identity comparison.
@@ -81,12 +82,14 @@ export async function generateRecurringCommissions() {
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
   const cutoff = thirtyDaysAgo.toISOString().split('T')[0]
 
-  const { data: invoices } = await (supabase as any)
-    .from('income_invoices')
-    .select('id, hacku_cliente, hacku_cliente_id, monto_recurrente, total_usd, total_moneda_local, sociedad, razon_social_cliente, moneda')
-    .lte('fecha_creacion', cutoff)
-    .neq('estado', 'Anulada')
-    .gt('monto_recurrente', 0)
+  const { data: invoices } = await fetchAllRows(() =>
+    (supabase as any)
+      .from('income_invoices')
+      .select('id, hacku_cliente, hacku_cliente_id, monto_recurrente, total_usd, total_moneda_local, sociedad, razon_social_cliente, moneda')
+      .lte('fecha_creacion', cutoff)
+      .neq('estado', 'Anulada')
+      .gt('monto_recurrente', 0)
+  )
 
   if (!invoices || invoices.length === 0) return { created: 0 }
 

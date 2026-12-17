@@ -10,6 +10,7 @@ import { splitNombrePersona, TIPOS_ID_EXTRANJEROS } from '@/lib/alegra-fiscal'
 import { validateBillingEmail } from '@/lib/customer-contact'
 // Cliente HTTP compartido (mismo formato de error; reintenta GET ante 429/5xx).
 import { alegraFetch } from '@/lib/alegra-client'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 // ---------------------------------------------------------------------------
 // 1a. GET ALL CONTACTS (paginated fetch of every contact)
@@ -479,15 +480,18 @@ export async function getAlegraInvoiceRequests(filters?: {
 }) {
   const supabase = await createClient()
 
-  let query = (supabase as any)
-    .from('alegra_invoice_requests')
-    .select('*')
-    .order('created_at', { ascending: false })
+  const buildQuery = () => {
+    let query = (supabase as any)
+      .from('alegra_invoice_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
 
-  if (filters?.status) query = query.eq('status', filters.status as any)
-  if (filters?.solicitante_email) query = query.eq('solicitante_email', filters.solicitante_email)
+    if (filters?.status) query = query.eq('status', filters.status as any)
+    if (filters?.solicitante_email) query = query.eq('solicitante_email', filters.solicitante_email)
+    return query
+  }
 
-  const { data, error } = await query
+  const { data, error } = await fetchAllRows(buildQuery)
   if (error) throw new Error(error.message)
   return data
 }

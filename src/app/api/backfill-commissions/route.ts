@@ -5,6 +5,7 @@ import { getLatestRates } from "@/actions/trm-rates.actions"
 import { convertToUSD } from "@/lib/currency"
 import { SOCIEDAD_CURRENCY_MAP } from "@/lib/constants"
 import { requireCronSecret } from "@/lib/api-auth"
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 /**
  * GET /api/backfill-commissions
@@ -18,17 +19,21 @@ export async function GET(request: Request) {
   const rates = await getLatestRates()
 
   // Get all income invoices with vendedor join
-  const { data: invoices, error } = await (supabase as any)
-    .from('income_invoices')
-    .select('*, vendedores:vendedor_id(nombre)')
-    .neq('estado', 'Anulada')
+  const { data: invoices, error } = await fetchAllRows(() =>
+    (supabase as any)
+      .from('income_invoices')
+      .select('*, vendedores:vendedor_id(nombre)')
+      .neq('estado', 'Anulada')
+  )
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // Get existing commissions to avoid duplicates
-  const { data: existing } = await (supabase as any)
-    .from('vendor_commissions')
-    .select('income_invoice_id')
+  const { data: existing } = await fetchAllRows(() =>
+    (supabase as any)
+      .from('vendor_commissions')
+      .select('id, income_invoice_id')
+  )
 
   const existingIds = new Set((existing || []).map((c: any) => c.income_invoice_id))
 

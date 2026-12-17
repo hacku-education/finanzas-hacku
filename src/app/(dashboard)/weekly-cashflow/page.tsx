@@ -8,6 +8,7 @@ import { SOCIEDADES, SOCIEDAD_CURRENCY_MAP, type Sociedad } from '@/lib/constant
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/shared/page-header'
 import { CalendarRange } from 'lucide-react'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,8 +35,8 @@ export default async function WeeklyCashflowPage() {
   const rates = await getLatestRates()
   const balanceInfo = await getLatestTotalBalanceUSD()
 
-  const { data: incomeData } = await supabase.from('income_invoices').select('*')
-  const { data: expenseData } = await supabase.from('expense_invoices').select('*')
+  const { data: incomeData } = await fetchAllRows(() => supabase.from('income_invoices').select('*'))
+  const { data: expenseData } = await fetchAllRows(() => supabase.from('expense_invoices').select('*'))
 
   const allIncome = incomeData ?? []
   const allExpense = expenseData ?? []

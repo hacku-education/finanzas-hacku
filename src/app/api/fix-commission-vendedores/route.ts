@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/service"
 import { requireCronSecret } from "@/lib/api-auth"
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 /**
  * GET /api/fix-commission-vendedores
@@ -14,10 +15,12 @@ export async function GET(request: Request) {
   const supabase = createServiceClient()
 
   // Get all "Sin asignar" commissions
-  const { data: unassigned, error } = await (supabase as any)
-    .from('vendor_commissions')
-    .select('id, income_invoice_id, cliente_nombre, beneficiario_nombre')
-    .eq('beneficiario_nombre', 'Sin asignar')
+  const { data: unassigned, error } = await fetchAllRows(() =>
+    (supabase as any)
+      .from('vendor_commissions')
+      .select('id, income_invoice_id, cliente_nombre, beneficiario_nombre')
+      .eq('beneficiario_nombre', 'Sin asignar')
+  )
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 

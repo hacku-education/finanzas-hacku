@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { AlegraInvoicesTable } from '@/components/alegra-invoices/alegra-invoices-table'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,10 +9,12 @@ async function getData() {
     const { createClient } = await import('@/lib/supabase/server')
     const supabase = await createClient()
 
-    const { data: requests } = await (supabase as any)
-      .from('alegra_invoice_requests')
-      .select('*')
-      .order('created_at', { ascending: false })
+    const { data: requests } = await fetchAllRows(() =>
+      (supabase as any)
+        .from('alegra_invoice_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+    )
 
     let userEmail = ''
     let userName = ''
