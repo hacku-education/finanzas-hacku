@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/service"
 import { verifyAlegraWebhook } from "@/lib/api-auth"
+import { alegraInvoiceNumber } from "@/lib/alegra-invoice-number"
+import { createIncomeInvoiceFromRequest } from "@/actions/alegra.actions"
 
 /**
  * Build Basic Auth header for Alegra API.
@@ -99,11 +101,21 @@ export async function POST(request: NextRequest) {
         .update({
           status: "facturada",
           alegra_pdf_url: pdfUrl,
-          alegra_numero_factura:
-            numberTemplate?.text || numberTemplate?.number || null,
+          // Real number ("FVE3470"), never numberTemplate.text (the DIAN
+          // resolution text, identical for every invoice).
+          alegra_numero_factura: alegraInvoiceNumber(numberTemplate),
           fecha_facturacion: new Date().toISOString(),
         })
         .eq("id", requestRecord.id)
+
+      // Same as marking it facturada by hand: register the income invoice.
+      // Without this, invoices stamped in Alegra never reached Facturas
+      // Ingreso (and MRR). Idempotent: it skips existing documents.
+      if (requestRecord.status !== "facturada") {
+        await createIncomeInvoiceFromRequest(requestRecord.id).catch((err: unknown) =>
+          console.error("[Income] Auto-create from webhook failed:", err)
+        )
+      }
     }
 
     // If invoice is voided
