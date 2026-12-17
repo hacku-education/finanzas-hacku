@@ -6,6 +6,7 @@ import { formatCurrency, convertToUSD } from '@/lib/currency'
 import { SOCIEDADES, SOCIEDAD_CURRENCY_MAP, type Sociedad } from '@/lib/constants'
 import { PageHeader } from '@/components/shared/page-header'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,10 +15,12 @@ export default async function MRRPage() {
   const rates = await getLatestRates()
 
   // Fetch income invoices (not cancelled)
-  const { data: invoices } = await supabase
-    .from('income_invoices')
-    .select('*')
-    .neq('estado', 'Anulada')
+  const { data: invoices } = await fetchAllRows(() =>
+    supabase
+      .from('income_invoices')
+      .select('*')
+      .neq('estado', 'Anulada')
+  )
 
   const allInvoices = invoices ?? []
 

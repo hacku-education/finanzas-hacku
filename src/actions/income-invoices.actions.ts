@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Database } from '@/types/database.types'
 import { sanitizePostgrestValue } from '@/lib/commission-math'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 type IncomeInvoiceInsert = Database['public']['Tables']['income_invoices']['Insert']
 type IncomeInvoiceUpdate = Database['public']['Tables']['income_invoices']['Update']
@@ -23,26 +24,29 @@ export async function getIncomeInvoices(filters?: {
 }) {
   const supabase = await createClient()
 
-  let query = supabase
-    .from('income_invoices')
-    .select('*')
-    .order('created_at', { ascending: false })
+  const buildQuery = () => {
+    let query = supabase
+      .from('income_invoices')
+      .select('*')
+      .order('created_at', { ascending: false })
 
-  if (filters?.sociedad) query = query.eq('sociedad', filters.sociedad)
-  if (filters?.estado) query = query.eq('estado', filters.estado)
-  if (filters?.moneda) query = query.eq('moneda', filters.moneda)
-  if (filters?.dateFrom) query = query.gte('fecha_vencimiento', filters.dateFrom)
-  if (filters?.dateTo) query = query.lte('fecha_vencimiento', filters.dateTo)
-  if (filters?.tieneFactoraje !== undefined) query = query.eq('tiene_factoraje', filters.tieneFactoraje)
-  if (filters?.search) {
-    // Sanitize to prevent PostgREST filter-grammar injection (see commission-math).
-    const safeSearch = sanitizePostgrestValue(filters.search)
-    query = query.or(
-      `razon_social_cliente.ilike.%${safeSearch}%,numero_documento.ilike.%${safeSearch}%,vendedor.ilike.%${safeSearch}%`
-    )
+    if (filters?.sociedad) query = query.eq('sociedad', filters.sociedad)
+    if (filters?.estado) query = query.eq('estado', filters.estado)
+    if (filters?.moneda) query = query.eq('moneda', filters.moneda)
+    if (filters?.dateFrom) query = query.gte('fecha_vencimiento', filters.dateFrom)
+    if (filters?.dateTo) query = query.lte('fecha_vencimiento', filters.dateTo)
+    if (filters?.tieneFactoraje !== undefined) query = query.eq('tiene_factoraje', filters.tieneFactoraje)
+    if (filters?.search) {
+      // Sanitize to prevent PostgREST filter-grammar injection (see commission-math).
+      const safeSearch = sanitizePostgrestValue(filters.search)
+      query = query.or(
+        `razon_social_cliente.ilike.%${safeSearch}%,numero_documento.ilike.%${safeSearch}%,vendedor.ilike.%${safeSearch}%`
+      )
+    }
+    return query
   }
 
-  const { data, error } = await query
+  const { data, error } = await fetchAllRows(buildQuery)
   if (error) throw new Error(error.message)
 
   // Auto-mark overdue invoices as "Vencida"
@@ -227,9 +231,11 @@ export async function cancelIncomeInvoice(id: string) {
 
 export async function getDashboardIncomeStats() {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('income_invoices')
-    .select('sociedad, estado, total_usd, moneda, total_moneda_local')
+  const { data, error } = await fetchAllRows(() =>
+    supabase
+      .from('income_invoices')
+      .select('sociedad, estado, total_usd, moneda, total_moneda_local')
+  )
 
   if (error) throw new Error(error.message)
   return data
