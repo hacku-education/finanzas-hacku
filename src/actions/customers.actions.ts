@@ -284,6 +284,25 @@ function normalizeCustomerName(s: string): string {
 }
 
 /**
+ * Finds the app customer whose name matches `name` (case/spacing-insensitive).
+ * Searches by the longest plain word of the name: razón social names often
+ * carry parentheses, commas or dots, which the PostgREST sanitizer strips and
+ * then the whole-name pattern never matches.
+ */
+async function findCustomerByName(supabase: any, name: string, columns: string): Promise<any | null> {
+  const target = normalizeCustomerName(name)
+  const words = name.split(/[^0-9A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]+/).filter(Boolean)
+  const token = words.reduce((a, b) => (b.length > a.length ? b : a), '')
+  if (!token) return null
+  const { data } = await supabase
+    .from('customers')
+    .select(`nombre_cliente, ${columns}`)
+    .ilike('nombre_cliente', `%${token}%`)
+    .limit(200)
+  return (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target) ?? null
+}
+
+/**
  * Preloaded billing email for the invoice request (US3, FR-007): by Alegra
  * contact id (linked customer) or, failing that, by app customer name.
  * Empty string when there's nothing to preload.
@@ -304,14 +323,7 @@ export async function getCustomerBillingEmail(params: {
   }
 
   if (params.name?.trim()) {
-    const target = normalizeCustomerName(params.name)
-    const safe = sanitizePostgrestValue(params.name)
-    const { data } = await (supabase as any)
-      .from('customers')
-      .select('nombre_cliente, email')
-      .ilike('nombre_cliente', `%${safe}%`)
-      .limit(20)
-    const match = (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target)
+    const match = await findCustomerByName(supabase, params.name, 'email')
     if (match?.email) return match.email
   }
 
@@ -362,14 +374,7 @@ export async function applyBillingEmailChange(params: {
       .eq('alegra_contact_id', params.alegraContactId)
     if (updateError) throw new Error(`No se pudo guardar el correo en el cliente: ${updateError.message}`)
   } else if (params.clientName?.trim()) {
-    const target = normalizeCustomerName(params.clientName)
-    const safe = sanitizePostgrestValue(params.clientName)
-    const { data } = await (supabase as any)
-      .from('customers')
-      .select('id, nombre_cliente')
-      .ilike('nombre_cliente', `%${safe}%`)
-      .limit(20)
-    const match = (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target)
+    const match = await findCustomerByName(supabase, params.clientName, 'id')
     if (match) {
       const { error: updateError } = await (supabase as any).from('customers').update({ email }).eq('id', match.id)
       if (updateError) throw new Error(`No se pudo guardar el correo en el cliente: ${updateError.message}`)
