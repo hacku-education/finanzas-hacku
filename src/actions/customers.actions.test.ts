@@ -45,7 +45,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => mockCreateClient(),
 }))
 
-import { createCustomer, updateCustomer, applyBillingEmailChange } from './customers.actions'
+import { createCustomer, updateCustomer, applyBillingEmailChange, getCustomerBillingEmail } from './customers.actions'
 
 const VALID_COLLECTIONS = {
   contacto_cobranza_nombre: 'Ana Pérez',
@@ -203,5 +203,18 @@ describe('applyBillingEmailChange (TC-043, TC-044, TC-047, TC-049)', () => {
     expect(result).toEqual({ updated: false })
     expect(mockUpdateAlegraContactEmail).not.toHaveBeenCalled()
     expect(mockFrom).not.toHaveBeenCalled()
+  })
+})
+
+describe('getCustomerBillingEmail — names with punctuation', () => {
+  it('finds a customer whose name has parentheses (prod bug 2026-12-17)', async () => {
+    const builder = makeQueryBuilder({
+      data: [{ nombre_cliente: 'ZZ PRUEBA COBRANZA (BORRAR)', email: 'facturas@prueba.test' }],
+      error: null,
+    })
+    mockFrom.mockImplementation(() => builder)
+    const email = await getCustomerBillingEmail({ name: 'ZZ PRUEBA COBRANZA (BORRAR)' })
+    expect(email).toBe('facturas@prueba.test')
+    expect(builder.ilike).toHaveBeenCalledWith('nombre_cliente', '%COBRANZA%')
   })
 })
