@@ -10,7 +10,8 @@ export const customerSchema = z.object({
   plan_actual: z.string().optional().nullable(),
   tiene_factoraje: z.boolean(),
   comentarios_factoraje: z.string().optional().nullable(),
-  // Datos fiscales (obligatorios solo para hackÜ SAS → se crea en Alegra)
+  // Fiscal data (mandatory only for hackÜ SAS -> created in Alegra; visible
+  // and optional for other sociedades — spec 005)
   email: z.string().optional().nullable(),
   tipo_identificacion: z.string().optional().nullable(),
   numero_identificacion: z.string().optional().nullable(),
@@ -19,8 +20,15 @@ export const customerSchema = z.object({
   regimen: z.string().optional().nullable(),
   direccion: z.string().optional().nullable(),
   departamento: z.string().optional().nullable(),
+  // Collections contact: mandatory for every sociedad (spec 005, FR-001/002).
+  // Required + format are checked together on submit with
+  // validateCollectionsContact (src/lib/customer-contact.ts), so every field
+  // error shows at once instead of "Requerido" first and format later.
+  contacto_cobranza_nombre: z.string().optional().nullable(),
+  contacto_cobranza_email: z.string().optional().nullable(),
+  contacto_cobranza_celular: z.string().optional().nullable(),
 })
-// Los datos fiscales se validan en el submit con validateFiscal/mustRequireFiscal
-// (src/lib/alegra-fiscal.ts): dependen de si es creación o edición.
+// Fiscal data is validated on submit with validateFiscal/mustRequireFiscal
+// (src/lib/alegra-fiscal.ts): it depends on whether it's a create or an edit.
 
 export type CustomerFormData = z.infer<typeof customerSchema>

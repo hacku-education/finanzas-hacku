@@ -5,6 +5,7 @@
  * (POST /contacts): identificationObject.type, kindOfPerson, regime.
  * Compartido entre UI (validación inmediata) y server actions (validación final).
  */
+import { isValidEmail } from './customer-contact'
 
 export const SOCIEDAD_ALEGRA = 'hackÜ SAS'
 
@@ -134,7 +135,7 @@ export function validateFiscal(c: CustomerFiscal): Record<string, string> {
   }
   const email = c.email?.trim() ?? ''
   if (!email) errors.email = 'Email de facturación requerido'
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Email inválido'
+  else if (!isValidEmail(email)) errors.email = 'Correo inválido'
 
   return errors
 }

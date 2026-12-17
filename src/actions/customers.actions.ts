@@ -4,8 +4,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getAllAlegraContacts, createAlegraContact } from './alegra.actions'
-import { requiresAlegra, validateFiscal, mustRequireFiscal } from '@/lib/alegra-fiscal'
+import { updateAlegraContactEmail } from '@/lib/alegra-client'
+import { requiresAlegra, validateFiscal, mustRequireFiscal, SOCIEDAD_ALEGRA } from '@/lib/alegra-fiscal'
 import { sanitizePostgrestValue } from '@/lib/commission-math'
+import { validateCollectionsContact, validateBillingEmail, trimCollectionsContact } from '@/lib/customer-contact'
+import { syncCustomerToModel, type ModelSyncResult } from '@/lib/customer-model-sync'
+import type { CustomerForSync } from '@/lib/customer-list-sync'
 
 export async function getCustomers(filters?: {
   sociedadCliente?: string
@@ -41,8 +45,8 @@ export type AlegraSyncResult =
   | { status: 'created' | 'linked'; contactId: string }
   | { status: 'error'; error: string }
 
-// Clientes de hackÜ SAS: los datos fiscales son obligatorios porque se crean
-// en Alegra (facturación electrónica). Se valida aquí además de en la UI.
+// hackÜ SAS customers: fiscal data is mandatory because they're created in
+// Alegra (electronic invoicing). Validated here in addition to the UI.
 function assertFiscalIfSAS(data: Record<string, any>, previous?: Record<string, any> | null) {
   if (!mustRequireFiscal(data, previous)) return
   const errors = validateFiscal(data)
@@ -52,10 +56,27 @@ function assertFiscalIfSAS(data: Record<string, any>, previous?: Record<string, 
   }
 }
 
-// Columnas agregadas en la migración 050. Mientras no esté aplicada en la DB,
-// las escrituras que las incluyen fallan: se reintenta sin ellas cuando vienen
-// vacías, y si traen datos se avisa que falta la migración (no se pierden datos
-// en silencio).
+// Collections contact (name, email, phone): mandatory on create and on any
+// edit (FR-002), for every sociedad.
+function assertCollectionsContact(data: Record<string, any>) {
+  const errors = validateCollectionsContact(data)
+  const messages = Object.values(errors)
+  if (messages.length > 0) {
+    throw new Error(`Datos de cobranza incompletos: ${messages.join('; ')}`)
+  }
+}
+
+// Billing email: if present, must be valid regardless of sociedad (FR-006).
+// Requiredness for hackÜ SAS is enforced by `assertFiscalIfSAS`.
+function assertBillingEmailFormat(data: Record<string, any>) {
+  const message = validateBillingEmail(data.email, false)
+  if (message) throw new Error(`Correo de factura electrónica: ${message}`)
+}
+
+// Columns added by migrations after the original schema. While they're not
+// applied in the DB, writes that include them fail: retried without them
+// when they come empty, and if they carry data a clear "missing migration"
+// error is raised instead of silently dropping the data.
 const MIGRATION_050_COLUMNS = [
   'tipo_identificacion', 'numero_identificacion', 'dv', 'tipo_persona', 'regimen',
   'direccion', 'departamento', 'alegra_contact_id', 'alegra_sync_error',
@@ -64,16 +85,35 @@ const MIGRATION_050_MSG =
   'Falta aplicar la migración 050 (datos fiscales de clientes) en la base de datos. ' +
   'Pide a quien administra Supabase que ejecute supabase/migrations/050_customers_alegra_fiscal.sql.'
 
+const MIGRATION_052_COLUMNS = [
+  'contacto_cobranza_nombre', 'contacto_cobranza_email', 'contacto_cobranza_celular', 'modelo_sync_error',
+]
+const MIGRATION_052_MSG =
+  'Falta aplicar la migración 052 (contacto de cobranza de clientes) en la base de datos. ' +
+  'Pide a quien administra Supabase que ejecute supabase/migrations/052_customers_collections_contact.sql.'
+
+const MIGRATION_TIERS = [
+  { columns: MIGRATION_052_COLUMNS, message: MIGRATION_052_MSG },
+  { columns: MIGRATION_050_COLUMNS, message: MIGRATION_050_MSG },
+]
+
 function isMissingColumnError(error: any): boolean {
   const msg = String(error?.message ?? '')
   return error?.code === 'PGRST204' || error?.code === '42703' || /column .* does not exist|Could not find the '.*' column/i.test(msg)
 }
 
-function splitMigration050(data: Record<string, any>) {
+/** The column name PostgREST/Postgres reported as missing, if extractable. */
+function extractMissingColumn(error: any): string | null {
+  const msg = String(error?.message ?? '')
+  const m = msg.match(/column "?([a-zA-Z0-9_]+)"? of relation/i) || msg.match(/Could not find the '([a-zA-Z0-9_]+)' column/i)
+  return m ? m[1] : null
+}
+
+function splitColumns(data: Record<string, any>, columns: string[]) {
   const base: Record<string, any> = {}
   let hasNewData = false
   for (const [k, v] of Object.entries(data)) {
-    if (MIGRATION_050_COLUMNS.includes(k)) {
+    if (columns.includes(k)) {
       if (v !== null && v !== undefined && v !== '') hasNewData = true
     } else {
       base[k] = v
@@ -82,37 +122,82 @@ function splitMigration050(data: Record<string, any>) {
   return { base, hasNewData }
 }
 
-/** Ejecuta la escritura; si la DB no tiene las columnas de la 050, reintenta sin ellas. */
+/**
+ * Runs the write; if the DB is missing a recent migration's columns
+ * (052/050), retries without them — unless they carry data, in which case
+ * it raises a clear "missing migration" error instead of silently dropping
+ * the data.
+ */
 async function writeWithMigrationFallback<T>(
   data: Record<string, any>,
   write: (payload: Record<string, any>) => Promise<{ data: T; error: any }>,
 ): Promise<T> {
-  const first = await write(data)
-  if (!first.error) return first.data
-  if (!isMissingColumnError(first.error)) throw new Error(first.error.message)
-  const { base, hasNewData } = splitMigration050(data)
-  if (hasNewData) throw new Error(MIGRATION_050_MSG)
-  const retry = await write(base)
-  if (retry.error) throw new Error(retry.error.message)
-  return retry.data
+  let payload: Record<string, any> = { ...data }
+  const strippedTiers = new Set<number>()
+
+  while (true) {
+    const result = await write(payload)
+    if (!result.error) return result.data
+    if (!isMissingColumnError(result.error)) throw new Error(result.error.message)
+
+    const missingColumn = extractMissingColumn(result.error)
+    const tierIndex = MIGRATION_TIERS.findIndex(
+      (tier, i) => !strippedTiers.has(i) && (missingColumn ? tier.columns.includes(missingColumn) : false)
+    )
+    if (tierIndex < 0) throw new Error(result.error.message)
+
+    const tier = MIGRATION_TIERS[tierIndex]
+    const { base, hasNewData } = splitColumns(payload, tier.columns)
+    if (hasNewData) throw new Error(tier.message)
+    payload = base
+    strippedTiers.add(tierIndex)
+  }
 }
 
-export async function createCustomer(data: Record<string, any>): Promise<{ id: string; alegra: AlegraSyncResult }> {
+/** Syncs with the model and persists/clears `modelo_sync_error`; never blocks saving the customer. */
+async function syncAndPersistModelResult(
+  supabase: any,
+  id: string,
+  customer: CustomerForSync,
+  previousName?: string | null,
+): Promise<ModelSyncResult> {
+  const result = await syncCustomerToModel(customer, previousName)
+  const { error } = await supabase
+    .from('customers')
+    .update({ modelo_sync_error: result.status === 'error' ? result.error : null })
+    .eq('id', id)
+  if (error) console.error('[CustomerList] Failed to persist modelo_sync_error for', id, error.message)
+  return result
+}
+
+export async function createCustomer(
+  data: Record<string, any>
+): Promise<{ id: string; alegra: AlegraSyncResult; sheet: ModelSyncResult }> {
   assertFiscalIfSAS(data)
+  assertCollectionsContact(data)
+  assertBillingEmailFormat(data)
+  const payload = trimCollectionsContact(data)
+
   const supabase = await createClient()
-  const inserted = await writeWithMigrationFallback<{ id: string }>(data, (payload) =>
-    (supabase as any).from('customers').insert(payload).select('id').single()
+  const inserted = await writeWithMigrationFallback<{ id: string }>(payload, (p) =>
+    (supabase as any).from('customers').insert(p).select('id').single()
   )
 
-  // El cliente queda creado en la app aunque Alegra falle: el error se guarda
-  // en alegra_sync_error y se puede reintentar con "Crear en Alegra".
+  // The customer stays created in the app even if Alegra fails: the error is
+  // saved in alegra_sync_error and can be retried with "Crear en Alegra".
   const alegra = await syncCustomerToAlegra(inserted.id)
+  // Same as Alegra: if the sheet sync fails the customer is already saved
+  // (FR-012) — the error is kept in modelo_sync_error to retry later.
+  const sheet = await syncAndPersistModelResult(supabase, inserted.id, payload as CustomerForSync)
   revalidatePath('/customers')
   revalidatePath('/settings/master-lists')
-  return { id: inserted.id, alegra }
+  return { id: inserted.id, alegra, sheet }
 }
 
-export async function updateCustomer(id: string, data: Record<string, any>): Promise<{ alegra: AlegraSyncResult }> {
+export async function updateCustomer(
+  id: string,
+  data: Record<string, any>
+): Promise<{ alegra: AlegraSyncResult; sheet: ModelSyncResult }> {
   const supabase = await createClient()
   const { data: current, error: currentError } = await (supabase as any)
     .from('customers')
@@ -123,19 +208,33 @@ export async function updateCustomer(id: string, data: Record<string, any>): Pro
 
   const merged = { ...current, ...data }
   assertFiscalIfSAS(merged, current)
+  assertCollectionsContact(merged)
+  assertBillingEmailFormat(merged)
 
-  await writeWithMigrationFallback(data, (payload) =>
-    (supabase as any).from('customers').update(payload).eq('id', id)
+  const payload = trimCollectionsContact(data)
+  await writeWithMigrationFallback(payload, (p) =>
+    (supabase as any).from('customers').update(p).eq('id', id)
   )
 
-  // Si es de hackÜ SAS, aún no está en Alegra y tiene los datos fiscales
-  // completos, crearlo. Sin datos completos no se intenta (cliente SAS antiguo).
+  // If it's hackÜ SAS, isn't in Alegra yet, and has complete fiscal data,
+  // create it there. Without complete data it's not attempted (old SAS customer).
   const alegra = current.alegra_contact_id || !requiresAlegra(merged) || Object.keys(validateFiscal(merged)).length > 0
     ? ({ status: 'not_applicable' } as AlegraSyncResult)
     : await syncCustomerToAlegra(id)
+
+  // Renamed (US4-AC3): look up the sheet row by the previous name so it gets
+  // updated in place instead of duplicated.
+  const previousName =
+    typeof data.nombre_cliente === 'string' &&
+    data.nombre_cliente.trim() &&
+    data.nombre_cliente.trim() !== current.nombre_cliente
+      ? current.nombre_cliente
+      : undefined
+  const sheet = await syncAndPersistModelResult(supabase, id, { ...current, ...payload } as CustomerForSync, previousName)
+
   revalidatePath('/customers')
   revalidatePath('/settings/master-lists')
-  return { alegra }
+  return { alegra, sheet }
 }
 
 /**
@@ -178,6 +277,101 @@ export async function syncCustomerToAlegra(id: string): Promise<AlegraSyncResult
     revalidatePath('/customers')
     return { status: 'error', error: msg }
   }
+}
+
+function normalizeCustomerName(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/**
+ * Preloaded billing email for the invoice request (US3, FR-007): by Alegra
+ * contact id (linked customer) or, failing that, by app customer name.
+ * Empty string when there's nothing to preload.
+ */
+export async function getCustomerBillingEmail(params: {
+  alegraContactId?: string | null
+  name?: string | null
+}): Promise<string> {
+  const supabase = await createClient()
+
+  if (params.alegraContactId) {
+    const { data } = await (supabase as any)
+      .from('customers')
+      .select('email')
+      .eq('alegra_contact_id', params.alegraContactId)
+      .maybeSingle()
+    if (data?.email) return data.email
+  }
+
+  if (params.name?.trim()) {
+    const target = normalizeCustomerName(params.name)
+    const safe = sanitizePostgrestValue(params.name)
+    const { data } = await (supabase as any)
+      .from('customers')
+      .select('nombre_cliente, email')
+      .ilike('nombre_cliente', `%${safe}%`)
+      .limit(20)
+    const match = (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target)
+    if (match?.email) return match.email
+  }
+
+  return ''
+}
+
+/**
+ * Applies a billing-email change detected on the invoice request (US3-AC6/7,
+ * FR-009), BEFORE the invoice is created in Alegra:
+ * 1. For hackÜ SAS with a real Alegra contact (not "manual"/"nuevo"):
+ *    updates the contact in Alegra. If this fails, it propagates without
+ *    touching anything else — the caller must abort the whole submit (no
+ *    invoice, no request, no customer changes).
+ * 2. Updates the linked app customer (by alegra_contact_id for SAS, by name
+ *    for other sociedades) if one exists. A free-text name or a contact with
+ *    no linked customer writes nothing (not an error).
+ */
+export async function applyBillingEmailChange(params: {
+  sociedad: string
+  alegraContactId?: string | null
+  clientName: string
+  email: string
+}): Promise<{ updated: boolean }> {
+  const email = params.email.trim()
+  if (!email) return { updated: false }
+  const emailError = validateBillingEmail(email, true)
+  if (emailError) throw new Error(`Correo de factura electrónica: ${emailError}`)
+
+  // Exported server actions are callable without the UI: require a session
+  // before touching Alegra (RLS only protects the customers update below).
+  const supabase = await createClient()
+  const { data: auth } = await supabase.auth.getUser()
+  if (!auth.user) throw new Error('Sesión expirada: vuelve a iniciar sesión')
+
+  const isSAS = params.sociedad === SOCIEDAD_ALEGRA
+  const hasRealAlegraContact =
+    !!params.alegraContactId && params.alegraContactId !== 'manual' && params.alegraContactId !== 'nuevo'
+
+  if (isSAS && hasRealAlegraContact) {
+    // No catch here on purpose: a failure must abort the whole submit.
+    await updateAlegraContactEmail(params.alegraContactId as string, email)
+  }
+
+  if (isSAS && hasRealAlegraContact) {
+    await (supabase as any).from('customers').update({ email }).eq('alegra_contact_id', params.alegraContactId)
+  } else if (params.clientName?.trim()) {
+    const target = normalizeCustomerName(params.clientName)
+    const safe = sanitizePostgrestValue(params.clientName)
+    const { data } = await (supabase as any)
+      .from('customers')
+      .select('id, nombre_cliente')
+      .ilike('nombre_cliente', `%${safe}%`)
+      .limit(20)
+    const match = (data ?? []).find((c: any) => normalizeCustomerName(c.nombre_cliente ?? '') === target)
+    if (match) await (supabase as any).from('customers').update({ email }).eq('id', match.id)
+  }
+
+  revalidatePath('/customers')
+  revalidatePath('/settings/master-lists')
+  return { updated: true }
 }
 
 export async function deleteCustomer(id: string) {

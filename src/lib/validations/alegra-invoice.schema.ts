@@ -31,6 +31,9 @@ export const alegraInvoiceRequestSchema = z.object({
   solicitante_nombre: z.string().min(1),
   oc_numero: z.string().optional(),
   oc_file: z.any().optional(), // File upload
+  // Billing email (spec 005): preloaded on client selection, editable.
+  // Requiredness/format are checked on submit (FR-010).
+  correo_factura: z.string().optional().default(''),
 })
 
 export type AlegraInvoiceRequestFormData = z.infer<typeof alegraInvoiceRequestSchema>
