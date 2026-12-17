@@ -99,6 +99,20 @@ describe('planCustomerListWrite — existing row', () => {
   })
 })
 
+describe('planCustomerListWrite — existing row keeps sheet data', () => {
+  it('never blanks NIT or billing email filled by hand in the sheet', () => {
+    const row = emptyRow()
+    row[0] = 'COMFAMA'
+    row[30] = '890900841-9'
+    row[31] = 'facturas@comfama.test'
+    const headers = [...HEADERS, 'NIT', 'Correo factura electrónica']
+    const writes = planCustomerListWrite([headers, row], baseCustomer({ nombre_cliente: 'COMFAMA', numero_identificacion: null, email: null }))
+    expect(writes.some((w) => w.range.startsWith("'Customer List'!AE"))).toBe(false)
+    expect(writes.some((w) => w.range.startsWith("'Customer List'!AF"))).toBe(false)
+    expect(cellAt(writes, "'Customer List'!Z2")).toBe('+57 300 123 4567')
+  })
+})
+
 describe('planCustomerListWrite — new row (US4-AC2)', () => {
   // TC-055
   it('adds a full new row when the name does not exist', () => {

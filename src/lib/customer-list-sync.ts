@@ -185,13 +185,18 @@ export function planCustomerListWrite(
   if (rowIndex >= 0) {
     // Existing row (found by previous or current name, whichever hit first):
     // only touch the 5 collections/billing columns (+ the name, when renamed).
+    // Empty app values never overwrite the sheet: finance fills NIT and billing
+    // emails by hand there, and most legacy app customers don't have them yet.
     const sheetRow = rowIndex + 1
+    const pushIfValue = (col: number, value: string) => {
+      if (value) writes.push(cellWrite(col, sheetRow, value))
+    }
     if (renamed) writes.push(cellWrite(colNombreHackU, sheetRow, customer.nombre_cliente))
-    writes.push(cellWrite(colWhatsapp, sheetRow, celular))
-    writes.push(cellWrite(colContactoNombre, sheetRow, contactoNombre))
-    writes.push(cellWrite(colContactoCorreo, sheetRow, contactoCorreo))
-    writes.push(cellWrite(colIdentificacionFiscal, sheetRow, identificacionFiscal))
-    writes.push(cellWrite(colCorreoFactura, sheetRow, correoFactura))
+    pushIfValue(colWhatsapp, celular)
+    pushIfValue(colContactoNombre, contactoNombre)
+    pushIfValue(colContactoCorreo, contactoCorreo)
+    pushIfValue(colIdentificacionFiscal, identificacionFiscal)
+    pushIfValue(colCorreoFactura, correoFactura)
     return writes
   }
 
