@@ -3,10 +3,12 @@ import type { CustomerForSync } from '@/lib/customer-list-sync'
 
 const mockGetSheetValues = vi.fn()
 const mockBatchUpdateSheetValues = vi.fn()
+const mockAppendSheetRow = vi.fn()
 
 vi.mock('@/lib/google-sheets', () => ({
   getSheetValues: (...args: unknown[]) => mockGetSheetValues(...args),
   batchUpdateSheetValues: (...args: unknown[]) => mockBatchUpdateSheetValues(...args),
+  appendSheetRow: (...args: unknown[]) => mockAppendSheetRow(...args),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -109,5 +111,45 @@ describe('syncCustomerToModel', () => {
     const loggedText = errorSpy.mock.calls.map((call) => call.join(' ')).join(' ')
     expect(loggedText).not.toContain(secret)
     errorSpy.mockRestore()
+  })
+})
+
+describe('syncCustomerToModel — new rows use append', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    process.env = { ...ORIGINAL_ENV }
+    setEnv({
+      GOOGLE_SA_CLIENT_EMAIL: 'sa@example.com',
+      GOOGLE_SA_PRIVATE_KEY: 'key',
+      CUSTOMER_LIST_SPREADSHEET_ID: 'sheet-id',
+    })
+  })
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV }
+  })
+
+  const HEADERS = ['Nombre hackU', 'NIT', 'WhatsApp', 'Nombre del contacto que coordina pagos', 'Correo electronico del contacto que coordina los pagos', 'Correo factura electrónica']
+
+  it('appends a new customer instead of writing at a fixed row (no lost rows on concurrent saves)', async () => {
+    mockGetSheetValues.mockResolvedValue([HEADERS, ['Otro cliente']])
+    mockBatchUpdateSheetValues.mockResolvedValue(undefined)
+    mockAppendSheetRow.mockResolvedValue(undefined)
+    const result = await syncCustomerToModel(baseCustomer())
+    expect(result).toEqual({ status: 'synced' })
+    expect(mockAppendSheetRow).toHaveBeenCalledTimes(1)
+    const [, range, row] = mockAppendSheetRow.mock.calls[0]
+    expect(range).toBe("'Customer List'!A1")
+    expect(row[0]).toBe('Acme Corp')
+    expect(row[2]).toBe('+57 300 123 4567')
+    const updates = mockBatchUpdateSheetValues.mock.calls[0][1] as Array<{ range: string }>
+    expect(updates.some((u) => u.range.endsWith('3'))).toBe(false)
+  })
+
+  it('updates an existing row in place without appending', async () => {
+    mockGetSheetValues.mockResolvedValue([HEADERS, ['Acme Corp']])
+    mockBatchUpdateSheetValues.mockResolvedValue(undefined)
+    const result = await syncCustomerToModel(baseCustomer())
+    expect(result).toEqual({ status: 'synced' })
+    expect(mockAppendSheetRow).not.toHaveBeenCalled()
   })
 })

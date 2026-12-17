@@ -10,8 +10,8 @@
  * a server-action file would let anyone call it and write to the sheet.
  */
 
-import { getSheetValues, batchUpdateSheetValues, type GoogleServiceAccountCredentials } from '@/lib/google-sheets'
-import { planCustomerListWrite, SHEET_NAME, type CustomerForSync } from '@/lib/customer-list-sync'
+import { getSheetValues, batchUpdateSheetValues, appendSheetRow, type GoogleServiceAccountCredentials } from '@/lib/google-sheets'
+import { planCustomerListWrite, splitNewRowForAppend, SHEET_NAME, type CustomerForSync } from '@/lib/customer-list-sync'
 
 const SYNC_TIMEOUT_MS = 5000
 const SHEET_RANGE = `'${SHEET_NAME}'`
@@ -51,7 +51,12 @@ export async function syncCustomerToModel(
   try {
     const values = await getSheetValues(creds.spreadsheetId, SHEET_RANGE, creds, controller.signal)
     const writes = planCustomerListWrite(values, customer, previousName)
-    await batchUpdateSheetValues(creds.spreadsheetId, writes, creds, controller.signal)
+    const { updates, appendRow } = splitNewRowForAppend(writes, values.length + 1)
+    // Header and in-place cell writes first, then the new row (if any).
+    await batchUpdateSheetValues(creds.spreadsheetId, updates, creds, controller.signal)
+    if (appendRow) {
+      await appendSheetRow(creds.spreadsheetId, `${SHEET_RANGE}!A1`, appendRow, creds, controller.signal)
+    }
     return { status: 'synced' }
   } catch (e) {
     const isAbort = e instanceof Error && e.name === 'AbortError'

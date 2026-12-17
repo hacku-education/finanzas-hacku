@@ -106,3 +106,29 @@ export async function batchUpdateSheetValues(
     throw new Error(`Error escribiendo en la hoja (${res.status}): ${body.slice(0, 300)}`)
   }
 }
+
+/**
+ * Appends one row after the last row of the table that starts at `range`
+ * (values.append + INSERT_ROWS). Google applies each append atomically, so
+ * concurrent appends land on different rows. valueInputOption=RAW.
+ */
+export async function appendSheetRow(
+  spreadsheetId: string,
+  range: string,
+  row: string[],
+  creds: GoogleServiceAccountCredentials,
+  signal?: AbortSignal
+): Promise<void> {
+  const token = await getAccessToken(creds, signal)
+  const url = `${SHEETS_API}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values: [row] }),
+    signal,
+  })
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(`Error agregando la fila en la hoja (${res.status}): ${body.slice(0, 300)}`)
+  }
+}
