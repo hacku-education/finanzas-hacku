@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { PageHeader } from '@/components/shared/page-header'
 import { Card, CardContent } from '@/components/ui/card'
@@ -15,7 +15,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
-import { DollarSign, CheckCircle, Clock, AlertCircle, Loader2, Undo2, Plus, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react'
+import { DollarSign, CheckCircle, Clock, AlertCircle, Loader2, Undo2, Plus, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { updateCommission, createManualCommission, syncCommissionStatuses } from '@/actions/commissions.actions'
 import { updateItemCommission, syncItemCommissionStatuses } from '@/actions/item-commissions.actions'
@@ -189,6 +189,15 @@ export function ComisionesClient({ commissions, summary, itemCommissions = [], i
     }
     return Object.values(groups).sort((a, b) => (b.totalComision - b.totalPagado) - (a.totalComision - a.totalPagado))
   }, [filtered])
+
+  // On-screen pagination of the invoice groups (same 20 per page as the
+  // shared DataTable). Back to page 1 whenever the filters change the list.
+  const GROUPS_PER_PAGE = 20
+  const [page, setPage] = useState(0)
+  const pageCount = Math.max(1, Math.ceil(grouped.length / GROUPS_PER_PAGE))
+  useEffect(() => { setPage(0) }, [filtered.length, search, filterStatus, filterVendedor, filterQuincena, filterFechaDesde, filterFechaHasta])
+  const currentPage = Math.min(page, pageCount - 1)
+  const pagedGroups = grouped.slice(currentPage * GROUPS_PER_PAGE, (currentPage + 1) * GROUPS_PER_PAGE)
 
   // Combined per-vendedor summary
   // Convert local amount to monedaPago
@@ -573,7 +582,7 @@ export function ComisionesClient({ commissions, summary, itemCommissions = [], i
 
       {/* Grouped view by invoice */}
       <div className="space-y-2">
-        {grouped.map((group) => {
+        {pagedGroups.map((group) => {
           const isExpanded = expandedGroups.has(group.key)
           const hasItems = group.items.some((c: any) => c._itemName)
 
@@ -638,6 +647,26 @@ export function ComisionesClient({ commissions, summary, itemCommissions = [], i
         })}
         {grouped.length === 0 && (
           <p className="text-center py-8 text-muted-foreground text-sm">Sin comisiones con los filtros actuales</p>
+        )}
+        {grouped.length > 0 && (
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-sm text-muted-foreground">{grouped.length} facturas</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="icon" aria-label="Primera página" onClick={() => setPage(0)} disabled={currentPage === 0}>
+                <ChevronsLeft className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" size="icon" aria-label="Página anterior" onClick={() => setPage(currentPage - 1)} disabled={currentPage === 0}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span className="text-sm">Pág {currentPage + 1} de {pageCount}</span>
+              <Button variant="outline" size="icon" aria-label="Página siguiente" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= pageCount - 1}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" size="icon" aria-label="Última página" onClick={() => setPage(pageCount - 1)} disabled={currentPage >= pageCount - 1}>
+                <ChevronsRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
         )}
       </div>
 
