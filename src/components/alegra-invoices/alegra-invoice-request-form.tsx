@@ -52,6 +52,8 @@ import {
 } from '@/actions/alegra.actions'
 import { getCustomerBillingEmail, applyBillingEmailChange } from '@/actions/customers.actions'
 import { validateBillingEmail } from '@/lib/customer-contact'
+import { shouldSendRequestToAlegra, isRealAlegraContactId } from '@/lib/alegra-request-routing'
+import { CustomerFormDialog, type CustomerSavedResult } from '@/components/customers/customer-form-dialog'
 import { getVendedores, getAliados, getPlanes } from '@/actions/master-lists.actions'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { getActiveItems } from '@/actions/item-commission-config.actions'
@@ -119,6 +121,9 @@ export function AlegraInvoiceRequestForm({
   // Cliente nuevo state
   const [esClienteNuevo, setEsClienteNuevo] = useState(false)
   const [nombreClienteNuevo, setNombreClienteNuevo] = useState('')
+  // "¿Es cliente nuevo?" opens the Clientes form (spec 006); the request uses
+  // the customer created there.
+  const [showNewCustomerDialog, setShowNewCustomerDialog] = useState(false)
 
   // Commission participants state
   const [commissionParticipants, setCommissionParticipants] = useState<Array<{ beneficiario_nombre: string; rol: string; porcentaje: number }>>([])
@@ -206,7 +211,12 @@ export function AlegraInvoiceRequestForm({
   const watchedMoneda = form.watch('moneda')
   const watchedFechaEmision = form.watch('fecha_emision')
   const watchedSociedad = form.watch('sociedad')
+  const watchedClientId = form.watch('alegra_client_id')
   const isSAS = watchedSociedad === 'hackÜ SAS'
+  // A new customer only goes to Alegra once it has a real Alegra contact; an
+  // existing hackÜ SAS client always shows the Alegra options (spec 006, FR-009).
+  const showAlegraOptions =
+    isSAS && !generarLinkPago && (!esClienteNuevo || isRealAlegraContactId(watchedClientId))
 
   // Debounced client search
   useEffect(() => {
@@ -251,6 +261,8 @@ export function AlegraInvoiceRequestForm({
     setClientSearch('')
     setClients([])
     setShowClientResults(false)
+    setEsClienteNuevo(false)
+    setNombreClienteNuevo('')
     const defaultCurrency = SOCIEDAD_CURRENCY_MAP[watchedSociedad as keyof typeof SOCIEDAD_CURRENCY_MAP]
     if (defaultCurrency) {
       form.setValue('moneda', defaultCurrency)
@@ -420,6 +432,45 @@ export function AlegraInvoiceRequestForm({
     }
   }
 
+  function clearSelectedClient() {
+    billingEmailLookupRef.current++
+    form.setValue('alegra_client_id', '')
+    form.setValue('alegra_client_name', '')
+    form.setValue('correo_factura', '')
+    precargadoCorreoRef.current = ''
+    setClientSearch('')
+    setNombreClienteNuevo('')
+  }
+
+  function handleClienteNuevoChange(checked: boolean) {
+    clearSelectedClient()
+    setEsClienteNuevo(checked)
+    setShowNewCustomerDialog(checked)
+  }
+
+  // Closing the Clientes form without creating the customer leaves the
+  // request as it was: no client and "¿Es cliente nuevo?" unchecked (FR-004).
+  function handleNewCustomerDialogChange(open: boolean) {
+    setShowNewCustomerDialog(open)
+    // Read from the form, not state: on save the dialog closes in the same
+    // tick the customer is set, before the state update re-renders.
+    if (!open && !form.getValues('alegra_client_name')) setEsClienteNuevo(false)
+  }
+
+  // The customer was created through the Clientes flow (app + Alegra for
+  // hackÜ SAS + Customer List): the request now points to it (FR-003). Without
+  // an Alegra contact the id stays 'nuevo', so the request is not sent to Alegra.
+  function handleNewCustomerSaved(result: CustomerSavedResult) {
+    const nombre = result.data.nombre_cliente.trim()
+    const hasAlegraContact = result.alegra.status === 'created' || result.alegra.status === 'linked'
+    form.setValue('alegra_client_id', hasAlegraContact ? result.alegra.contactId : 'nuevo')
+    form.setValue('alegra_client_name', nombre)
+    const email = result.data.email?.trim() ?? ''
+    form.setValue('correo_factura', email)
+    precargadoCorreoRef.current = email
+    setNombreClienteNuevo(nombre)
+  }
+
   function handleSelectItem(index: number, itemId: string) {
     const item = availableItems.find((i: any) => String(i.id) === itemId)
     if (!item) return
@@ -454,7 +505,21 @@ export function AlegraInvoiceRequestForm({
     // shouldSendToAlegra determines whether correo_factura is mandatory (FR-010) and
     // whether a draft/remission gets created in Alegra — computed once, reused below.
     const isHackuSAS = data.sociedad === 'hackÜ SAS'
-    const shouldSendToAlegra = isHackuSAS && !esClienteNuevo && !generarLinkPago
+    const shouldSendToAlegra = shouldSendRequestToAlegra({
+      sociedad: data.sociedad,
+      generarLinkPago,
+      alegraClientId: data.alegra_client_id,
+    })
+
+    // A new customer must be created in Clientes before the request (spec 006).
+    if (esClienteNuevo && !nombreClienteNuevo) {
+      toast({
+        title: 'Falta crear el cliente nuevo',
+        description: 'Usa «Crear cliente» para registrarlo antes de enviar la solicitud.',
+        variant: 'destructive',
+      })
+      return
+    }
 
     // Validate the billing email (spec 005, FR-010/US3-AC4/AC5).
     const correoFacturaError = validateBillingEmail(data.correo_factura, shouldSendToAlegra)
@@ -818,7 +883,9 @@ export function AlegraInvoiceRequestForm({
               ? 'Orden de servicio creada en Alegra y solicitud registrada.'
               : 'Borrador enviado a Alegra y solicitud registrada.'
             : esClienteNuevo
-              ? 'Solicitud registrada con cliente nuevo (pendiente de aprobación).'
+              ? isHackuSAS && !generarLinkPago
+                ? 'Solicitud registrada con cliente nuevo. No se envió a Alegra porque el cliente no quedó creado allá (pendiente de aprobación).'
+                : 'Solicitud registrada con cliente nuevo (pendiente de aprobación).'
               : 'Solicitud registrada (pendiente de facturación).',
         variant: hasWarning ? 'destructive' : 'default',
       })
@@ -847,6 +914,7 @@ export function AlegraInvoiceRequestForm({
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -896,19 +964,10 @@ export function AlegraInvoiceRequestForm({
               <Checkbox
                 id="cliente_nuevo"
                 checked={esClienteNuevo}
-                onCheckedChange={(checked) => {
-                  setEsClienteNuevo(checked === true)
-                  if (checked) {
-                    form.setValue('alegra_client_id', 'nuevo')
-                    form.setValue('alegra_client_name', '')
-                    form.setValue('correo_factura', '')
-                    precargadoCorreoRef.current = ''
-                    setClientSearch('')
-                  }
-                }}
+                onCheckedChange={(checked) => handleClienteNuevoChange(checked === true)}
               />
               <label htmlFor="cliente_nuevo" className="text-sm font-medium cursor-pointer">
-                ¿Es cliente nuevo? (no se envía a Alegra)
+                ¿Es cliente nuevo?
               </label>
             </div>
 
@@ -961,7 +1020,7 @@ export function AlegraInvoiceRequestForm({
               />
             </div>
 
-            {isSAS && !esClienteNuevo && !generarLinkPago && (
+            {showAlegraOptions && (
               <div>
                 <label className="text-sm font-medium">Tipo de documento en Alegra</label>
                 <Select value={tipoDocumento} onValueChange={(v) => setTipoDocumento(v as 'factura' | 'orden_servicio')}>
@@ -976,7 +1035,7 @@ export function AlegraInvoiceRequestForm({
               </div>
             )}
 
-            {isSAS && !esClienteNuevo && !generarLinkPago && (
+            {showAlegraOptions && (
               <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
                 ⚠️ ATENCIÓN: Se creará {tipoDocumento === 'factura' ? 'un borrador de factura' : 'una orden de servicio'} en Alegra.
               </p>
@@ -985,17 +1044,23 @@ export function AlegraInvoiceRequestForm({
             {/* Client Search or New Client Input */}
             {esClienteNuevo ? (
               <div>
-                <label className="text-sm font-medium">Nombre del cliente nuevo *</label>
-                <Input
-                  placeholder="Nombre del nuevo cliente..."
-                  value={nombreClienteNuevo}
-                  onChange={(e) => {
-                    setNombreClienteNuevo(e.target.value)
-                    form.setValue('alegra_client_name', e.target.value)
-                    form.setValue('alegra_client_id', 'nuevo')
-                  }}
-                  className="mt-1"
-                />
+                <label className="text-sm font-medium">Cliente nuevo *</label>
+                {nombreClienteNuevo ? (
+                  <div className="mt-1 rounded-md border px-3 py-2 text-sm">
+                    <p className="font-medium">{nombreClienteNuevo}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {!isSAS
+                        ? 'Creado en Clientes.'
+                        : isRealAlegraContactId(watchedClientId)
+                          ? 'Creado en Clientes y en Alegra.'
+                          : 'Creado en Clientes, pero no en Alegra: la solicitud no se enviará a Alegra.'}
+                    </p>
+                  </div>
+                ) : (
+                  <Button type="button" variant="outline" className="mt-1 w-full" onClick={() => setShowNewCustomerDialog(true)}>
+                    <Plus className="mr-2 h-4 w-4" /> Crear cliente
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="relative">
@@ -1058,7 +1123,7 @@ export function AlegraInvoiceRequestForm({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>
-                    Correo de factura electrónica{isSAS && !esClienteNuevo && !generarLinkPago ? ' *' : ''}
+                    Correo de factura electrónica{showAlegraOptions ? ' *' : ''}
                   </FormLabel>
                   <FormControl>
                     <Input type="email" placeholder="correo@cliente.com" {...field} value={field.value ?? ''} />
@@ -1531,7 +1596,7 @@ export function AlegraInvoiceRequestForm({
                 </FormItem>
               )}
             />
-            {isSAS && !esClienteNuevo && !generarLinkPago && (
+            {showAlegraOptions && (
               <FormField
                 control={form.control}
                 name="anotaciones"
@@ -1698,5 +1763,13 @@ export function AlegraInvoiceRequestForm({
         </Form>
       </DialogContent>
     </Dialog>
+    <CustomerFormDialog
+      open={showNewCustomerDialog}
+      onOpenChange={handleNewCustomerDialogChange}
+      customer={null}
+      defaults={{ sociedad_cliente: watchedSociedad }}
+      onSaved={handleNewCustomerSaved}
+    />
+    </>
   )
 }
