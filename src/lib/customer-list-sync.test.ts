@@ -50,7 +50,7 @@ function baseCustomer(overrides: Partial<CustomerForSync> = {}): CustomerForSync
   }
 }
 
-function cellAt(writes: ReturnType<typeof planCustomerListWrite>, range: string): string | undefined {
+function cellAt(writes: ReturnType<typeof planCustomerListWrite>, range: string): string | number | undefined {
   return writes.find((w) => w.range === range)?.values[0][0]
 }
 
@@ -259,6 +259,44 @@ describe('planCustomerListWrite — required headers missing', () => {
 
 // TC-076: sheet id / tab / header row are enforced by the orchestrator
 // (src/lib/customer-model-sync.ts), not by this pure module.
+
+describe('planCustomerListWrite — billing terms (spec 007)', () => {
+  const terms = { hunter_responsable: 'Melissa', dias_pago: 30, moneda_habitual: 'COP', fecha_inicio: 'Dec/26' }
+
+  // TC-020: a new row carries Hunter, payment days (as a number), currency and start date.
+  it('writes the 4 billing-term columns on a new row', () => {
+    const writes = planCustomerListWrite([HEADERS], baseCustomer(terms))
+    expect(cellAt(writes, "'Customer List'!G2")).toBe('Melissa')
+    expect(cellAt(writes, "'Customer List'!Y2")).toBe(30)
+    expect(cellAt(writes, "'Customer List'!X2")).toBe('COP')
+    expect(cellAt(writes, "'Customer List'!O2")).toBe('Dec/26')
+  })
+
+  // TC-021/TC-022: on an existing row Hunter/days follow the app, but currency
+  // and start date only fill empty cells (finance's hand-filled values stay).
+  it('updates Hunter and days, and fills only empty currency/start date cells', () => {
+    const row = emptyRow()
+    row[0] = 'Acme Corp'
+    row[6] = 'Paola'
+    row[24] = '60'
+    row[23] = 'USD'
+    const writes = planCustomerListWrite([HEADERS, row], baseCustomer(terms))
+    expect(cellAt(writes, "'Customer List'!G2")).toBe('Melissa')
+    expect(cellAt(writes, "'Customer List'!Y2")).toBe(30)
+    expect(cellAt(writes, "'Customer List'!X2")).toBeUndefined()
+    expect(cellAt(writes, "'Customer List'!O2")).toBe('Dec/26')
+  })
+
+  it('never blanks Hunter or days on an existing row when the app has none', () => {
+    const row = emptyRow()
+    row[0] = 'Acme Corp'
+    row[6] = 'Paola'
+    row[24] = '60'
+    const writes = planCustomerListWrite([HEADERS, row], baseCustomer())
+    expect(cellAt(writes, "'Customer List'!G2")).toBeUndefined()
+    expect(cellAt(writes, "'Customer List'!Y2")).toBeUndefined()
+  })
+})
 
 describe('planCustomerListWrite — fields edited in the app', () => {
   function existingRow() {

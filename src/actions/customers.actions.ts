@@ -11,6 +11,8 @@ import { fetchAllRows } from '@/lib/supabase/fetch-all'
 import { validateCollectionsContact, validateBillingEmail, trimCollectionsContact } from '@/lib/customer-contact'
 import { syncCustomerToModel, type ModelSyncResult } from '@/lib/customer-model-sync'
 import { EDIT_SYNCED_FIELDS, type CustomerForSync, type EditSyncedField } from '@/lib/customer-list-sync'
+import { validateDiasPago, currencyForSociedad, normalizeCollectionsPhone } from '@/lib/customer-billing-terms'
+import { withDerivedSheetFields } from '@/lib/customer-sheet-fields'
 
 export async function getCustomers(filters?: {
   sociedadCliente?: string
@@ -71,6 +73,24 @@ function assertCollectionsContact(data: Record<string, any>) {
   }
 }
 
+// Payment days: mandatory on create and on any edit (spec 007, FR-002).
+function assertDiasPago(data: Record<string, any>) {
+  const message = validateDiasPago(data.dias_pago)
+  if (message) throw new Error(`Días de pago: ${message}`)
+}
+
+/** Trims the collections contact and stores the phone as "+<code> <digits>". */
+function preparePayload(data: Record<string, any>): Record<string, any> {
+  const payload = trimCollectionsContact(data)
+  if ('contacto_cobranza_celular' in payload) {
+    payload.contacto_cobranza_celular = normalizeCollectionsPhone(payload.contacto_cobranza_celular)
+  }
+  if (payload.dias_pago !== undefined && payload.dias_pago !== null && payload.dias_pago !== '') {
+    payload.dias_pago = Number(payload.dias_pago)
+  }
+  return payload
+}
+
 // Billing email: if present, must be valid regardless of sociedad (FR-006).
 // Requiredness for hackÜ SAS is enforced by `assertFiscalIfSAS`.
 function assertBillingEmailFormat(data: Record<string, any>) {
@@ -97,7 +117,13 @@ const MIGRATION_052_MSG =
   'Falta aplicar la migración 052 (contacto de cobranza de clientes) en la base de datos. ' +
   'Pide a quien administra Supabase que ejecute supabase/migrations/052_customers_collections_contact.sql.'
 
+const MIGRATION_053_COLUMNS = ['hunter_responsable']
+const MIGRATION_053_MSG =
+  'Falta aplicar la migración 053 (Hunter del cliente) en la base de datos. ' +
+  'Pide a quien administra Supabase que ejecute supabase/migrations/053_customers_hunter_responsable.sql.'
+
 const MIGRATION_TIERS = [
+  { columns: MIGRATION_053_COLUMNS, message: MIGRATION_053_MSG },
   { columns: MIGRATION_052_COLUMNS, message: MIGRATION_052_MSG },
   { columns: MIGRATION_050_COLUMNS, message: MIGRATION_050_MSG },
 ]
@@ -167,7 +193,7 @@ async function syncAndPersistModelResult(
   previousName?: string | null,
   editedFields: readonly EditSyncedField[] = [],
 ): Promise<ModelSyncResult> {
-  const result = await syncCustomerToModel(customer, previousName, editedFields)
+  const result = await syncCustomerToModel(await withDerivedSheetFields(supabase, customer), previousName, editedFields)
   const { error } = await supabase
     .from('customers')
     .update({ modelo_sync_error: result.status === 'error' ? result.error : null })
@@ -182,11 +208,13 @@ export async function createCustomer(
   assertFiscalIfSAS(data)
   assertCollectionsContact(data)
   assertBillingEmailFormat(data)
-  const payload = trimCollectionsContact(data)
+  assertDiasPago(data)
+  // Usual currency comes from the sociedad (spec 007, FR-003); none without one.
+  const payload: Record<string, any> = { ...preparePayload(data), moneda_default: currencyForSociedad(data.sociedad_cliente) }
 
   const supabase = await createClient()
-  const inserted = await writeWithMigrationFallback<{ id: string }>(payload, (p) =>
-    (supabase as any).from('customers').insert(p).select('id').single()
+  const inserted = await writeWithMigrationFallback<{ id: string; created_at: string }>(payload, (p) =>
+    (supabase as any).from('customers').insert(p).select('id, created_at').single()
   )
 
   // The customer stays created in the app even if Alegra fails: the error is
@@ -194,7 +222,10 @@ export async function createCustomer(
   const alegra = await syncCustomerToAlegra(inserted.id)
   // Same as Alegra: if the sheet sync fails the customer is already saved
   // (FR-012) — the error is kept in modelo_sync_error to retry later.
-  const sheet = await syncAndPersistModelResult(supabase, inserted.id, payload as CustomerForSync)
+  const sheet = await syncAndPersistModelResult(supabase, inserted.id, Object.assign({}, payload, {
+    created_at: inserted.created_at,
+    ...(alegra.status === 'created' || alegra.status === 'linked' ? { alegra_contact_id: alegra.contactId } : {}),
+  }) as unknown as CustomerForSync)
   revalidatePath('/customers')
   revalidatePath('/settings/master-lists')
   return { id: inserted.id, alegra, sheet }
@@ -216,8 +247,9 @@ export async function updateCustomer(
   assertFiscalIfSAS(merged, current)
   assertCollectionsContact(merged)
   assertBillingEmailFormat(merged)
+  assertDiasPago(merged)
 
-  const payload = trimCollectionsContact(data)
+  const payload = preparePayload(data)
   await writeWithMigrationFallback(payload, (p) =>
     (supabase as any).from('customers').update(p).eq('id', id)
   )

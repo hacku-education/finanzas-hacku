@@ -79,8 +79,11 @@ export async function getSheetValues(
 
 export interface SheetValuesWrite {
   range: string
-  values: string[][]
+  values: SheetCellValue[][]
 }
+
+/** A cell value: numbers are sent as numbers so the sheet can compute with them. */
+export type SheetCellValue = string | number
 
 /** Writes several cells/ranges in one call (valueInputOption=RAW — avoids injected formulas). */
 export async function batchUpdateSheetValues(
@@ -115,7 +118,7 @@ export async function batchUpdateSheetValues(
 export async function appendSheetRow(
   spreadsheetId: string,
   range: string,
-  row: string[],
+  row: SheetCellValue[],
   creds: GoogleServiceAccountCredentials,
   signal?: AbortSignal
 ): Promise<void> {
