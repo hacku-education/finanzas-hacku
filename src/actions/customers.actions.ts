@@ -10,7 +10,7 @@ import { sanitizePostgrestValue } from '@/lib/commission-math'
 import { fetchAllRows } from '@/lib/supabase/fetch-all'
 import { validateCollectionsContact, validateBillingEmail, trimCollectionsContact } from '@/lib/customer-contact'
 import { syncCustomerToModel, type ModelSyncResult } from '@/lib/customer-model-sync'
-import type { CustomerForSync } from '@/lib/customer-list-sync'
+import { EDIT_SYNCED_FIELDS, type CustomerForSync, type EditSyncedField } from '@/lib/customer-list-sync'
 import { validateDiasPago, currencyForSociedad, normalizeCollectionsPhone } from '@/lib/customer-billing-terms'
 import { withDerivedSheetFields } from '@/lib/customer-sheet-fields'
 
@@ -191,8 +191,9 @@ async function syncAndPersistModelResult(
   id: string,
   customer: CustomerForSync,
   previousName?: string | null,
+  editedFields: readonly EditSyncedField[] = [],
 ): Promise<ModelSyncResult> {
-  const result = await syncCustomerToModel(await withDerivedSheetFields(supabase, customer), previousName)
+  const result = await syncCustomerToModel(await withDerivedSheetFields(supabase, customer), previousName, editedFields)
   const { error } = await supabase
     .from('customers')
     .update({ modelo_sync_error: result.status === 'error' ? result.error : null })
@@ -267,7 +268,11 @@ export async function updateCustomer(
     data.nombre_cliente.trim() !== current.nombre_cliente
       ? current.nombre_cliente
       : undefined
-  const sheet = await syncAndPersistModelResult(supabase, id, { ...current, ...payload } as CustomerForSync, previousName)
+  // KAM, país and ciudad changed in this edit also reach an existing sheet row.
+  const editedFields = EDIT_SYNCED_FIELDS.filter(
+    (field) => field in payload && (payload[field] ?? '').toString().trim() !== (current[field] ?? '').toString().trim()
+  )
+  const sheet = await syncAndPersistModelResult(supabase, id, { ...current, ...payload } as CustomerForSync, previousName, editedFields)
 
   revalidatePath('/customers')
   revalidatePath('/settings/master-lists')

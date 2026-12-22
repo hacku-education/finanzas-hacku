@@ -11,7 +11,7 @@
  */
 
 import { getSheetValues, batchUpdateSheetValues, appendSheetRow, type GoogleServiceAccountCredentials } from '@/lib/google-sheets'
-import { planCustomerListWrite, splitNewRowForAppend, SHEET_NAME, type CustomerForSync } from '@/lib/customer-list-sync'
+import { planCustomerListWrite, splitNewRowForAppend, SHEET_NAME, type CustomerForSync, type EditSyncedField } from '@/lib/customer-list-sync'
 
 const SYNC_TIMEOUT_MS = 5000
 const SHEET_RANGE = `'${SHEET_NAME}'`
@@ -41,7 +41,8 @@ function sanitizeSyncError(e: unknown): string {
  */
 export async function syncCustomerToModel(
   customer: CustomerForSync,
-  previousName?: string | null
+  previousName?: string | null,
+  editedFields: readonly EditSyncedField[] = []
 ): Promise<ModelSyncResult> {
   const creds = getCredentials()
   if (!creds) return { status: 'error', error: NOT_CONFIGURED_MESSAGE }
@@ -50,7 +51,7 @@ export async function syncCustomerToModel(
   const timeout = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS)
   try {
     const values = await getSheetValues(creds.spreadsheetId, SHEET_RANGE, creds, controller.signal)
-    const writes = planCustomerListWrite(values, customer, previousName)
+    const writes = planCustomerListWrite(values, customer, previousName, editedFields)
     const { updates, appendRow } = splitNewRowForAppend(writes, values.length + 1)
     // Header and in-place cell writes first, then the new row (if any).
     await batchUpdateSheetValues(creds.spreadsheetId, updates, creds, controller.signal)
