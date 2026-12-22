@@ -237,3 +237,14 @@ describe('getCustomers — more than 1000 customers', () => {
     expect(ranges).toEqual([[0, 999], [1000, 1999]])
   })
 })
+
+describe('updateCustomer — edited fields reach the Customer List', () => {
+  it('passes only the KAM/país/ciudad that changed in this edit to the sheet sync', async () => {
+    const current = { id: 'c1', nombre_cliente: 'Acme', sociedad_cliente: null, kam_responsable: 'Pilar', pais: 'Colombia', ciudad: 'Bogotá', ...VALID_COLLECTIONS }
+    mockFrom.mockReturnValue(makeQueryBuilder({ data: current, error: null }))
+
+    await updateCustomer('c1', { kam_responsable: 'Mateo', pais: 'Colombia', ciudad: ' Bogotá ' })
+    const [, , editedFields] = mockSyncCustomerToModel.mock.calls[0]
+    expect(editedFields).toEqual(['kam_responsable'])
+  })
+})

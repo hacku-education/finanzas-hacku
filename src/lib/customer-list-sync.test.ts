@@ -259,3 +259,34 @@ describe('planCustomerListWrite — required headers missing', () => {
 
 // TC-076: sheet id / tab / header row are enforced by the orchestrator
 // (src/lib/customer-model-sync.ts), not by this pure module.
+
+describe('planCustomerListWrite — fields edited in the app', () => {
+  function existingRow() {
+    const row = emptyRow()
+    row[0] = 'Acme Corp'
+    row[2] = 'Colombia'
+    row[3] = 'Bogotá'
+    row[5] = 'Pilar'
+    return row
+  }
+
+  it('updates KAM, país and ciudad on an existing row when they were edited', () => {
+    const customer = baseCustomer({ kam_responsable: 'Mateo', pais: 'México', ciudad: 'CDMX' })
+    const writes = planCustomerListWrite([HEADERS, existingRow()], customer, null, ['kam_responsable', 'pais', 'ciudad'])
+    expect(cellAt(writes, "'Customer List'!F2")).toBe('Mateo')
+    expect(cellAt(writes, "'Customer List'!C2")).toBe('México')
+    expect(cellAt(writes, "'Customer List'!D2")).toBe('CDMX')
+  })
+
+  it('leaves KAM, país and ciudad alone when the edit did not change them', () => {
+    const customer = baseCustomer({ kam_responsable: 'Mateo', pais: 'México', ciudad: 'CDMX' })
+    const writes = planCustomerListWrite([HEADERS, existingRow()], customer, null, [])
+    for (const col of ['C', 'D', 'F']) expect(cellAt(writes, `'Customer List'!${col}2`)).toBeUndefined()
+  })
+
+  it('never blanks a cell when the edited value is empty', () => {
+    const customer = baseCustomer({ kam_responsable: '' })
+    const writes = planCustomerListWrite([HEADERS, existingRow()], customer, null, ['kam_responsable'])
+    expect(cellAt(writes, "'Customer List'!F2")).toBeUndefined()
+  })
+})

@@ -37,6 +37,10 @@ export interface CustomerForSync {
   email?: string | null
 }
 
+/** App fields that, when edited, are also updated on a customer's existing sheet row. */
+export const EDIT_SYNCED_FIELDS = ['kam_responsable', 'pais', 'ciudad'] as const
+export type EditSyncedField = (typeof EDIT_SYNCED_FIELDS)[number]
+
 export interface SheetCellWrite {
   range: string
   values: string[][]
@@ -106,12 +110,15 @@ function computeSociedadDelCliente(c: CustomerForSync): string {
  * Builds the list of cell writes for syncing `customer` into the sheet
  * `values` (row 1 = headers). `previousName` is passed when the customer was
  * renamed: the row is looked up by the previous name first, so it's updated
- * in place instead of creating a duplicate row.
+ * in place instead of creating a duplicate row. `editedFields` are the KAM,
+ * país and ciudad the user changed in this edit: only those are written on an
+ * existing row, so values finance typed in the sheet are not overwritten.
  */
 export function planCustomerListWrite(
   values: string[][],
   customer: CustomerForSync,
-  previousName?: string | null
+  previousName?: string | null,
+  editedFields: readonly EditSyncedField[] = []
 ): SheetCellWrite[] {
   const headers = values[0] ?? []
   const writes: SheetCellWrite[] = []
@@ -197,6 +204,15 @@ export function planCustomerListWrite(
     pushIfValue(colContactoCorreo, contactoCorreo)
     pushIfValue(colIdentificacionFiscal, identificacionFiscal)
     pushIfValue(colCorreoFactura, correoFactura)
+    const editedColumns: Record<EditSyncedField, number> = {
+      kam_responsable: colKam,
+      pais: colPais,
+      ciudad: colCiudad,
+    }
+    for (const field of editedFields) {
+      const col = editedColumns[field]
+      if (col >= 0) pushIfValue(col, customer[field]?.trim() ?? '')
+    }
     return writes
   }
 
