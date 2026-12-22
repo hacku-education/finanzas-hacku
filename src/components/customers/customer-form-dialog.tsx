@@ -37,6 +37,8 @@ import { validateCollectionsContact, validateBillingEmail } from '@/lib/customer
 import { useToast } from '@/hooks/use-toast'
 import { getVendedores, getPlanes } from '@/actions/master-lists.actions'
 import { SOCIEDADES } from '@/lib/constants'
+import { validateDiasPago, defaultDialCodeForSociedad } from '@/lib/customer-billing-terms'
+import { PhoneWithDialCodeInput } from '@/components/customers/phone-with-dial-code-input'
 import type { Database } from '@/types/database.types'
 
 type Customer = Database['public']['Tables']['customers']['Row']
@@ -45,6 +47,7 @@ type CustomerInsert = Database['public']['Tables']['customers']['Insert']
 interface MasterListItem {
   id: string
   nombre: string
+  rol?: string
 }
 
 export interface CustomerSavedResult {
@@ -97,6 +100,8 @@ function customerToFormValues(c: Customer): Partial<CustomerFormData> {
     contacto_cobranza_nombre: extra.contacto_cobranza_nombre ?? '',
     contacto_cobranza_email: extra.contacto_cobranza_email ?? '',
     contacto_cobranza_celular: extra.contacto_cobranza_celular ?? '',
+    hunter_responsable: c.hunter_responsable ?? '',
+    dias_pago: c.dias_pago ?? undefined,
   }
 }
 
@@ -165,8 +170,10 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
     // user sees every invalid field in one pass.
     const fiscalErrors = mustRequireFiscal(formData, customer) ? validateFiscal(formData) : {}
     const billingEmailError = validateBillingEmail(formData.email, false)
+    const diasPagoError = validateDiasPago(formData.dias_pago)
     const allErrors: Record<string, string> = {
       ...(billingEmailError ? { email: billingEmailError } : {}),
+      ...(diasPagoError ? { dias_pago: diasPagoError } : {}),
       ...fiscalErrors,
       ...validateCollectionsContact(formData),
     }
@@ -197,6 +204,7 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
     }
   }
 
+  const hunters = vendedores.filter((v) => v.rol === 'Hunter')
   const tieneFactoraje = form.watch('tiene_factoraje')
   const watchedValues = form.watch()
   const esSAS = requiresAlegra(watchedValues)
@@ -276,6 +284,30 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
                   <FormMessage />
                 </FormItem>
               )} />
+              <FormField control={form.control} name="hunter_responsable" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Hunter responsable</FormLabel>
+                  <Select onValueChange={(val) => field.onChange(val === '__none__' ? '' : val)} value={field.value || '__none__'}>
+                    <FormControl>
+                      <SelectTrigger><SelectValue placeholder="Seleccionar Hunter" /></SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="__none__">Sin Hunter</SelectItem>
+                      {hunters.map((v) => <SelectItem key={v.id} value={v.nombre}>{v.nombre}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="dias_pago" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Días de pago *</FormLabel>
+                  <FormControl>
+                    <Input type="number" inputMode="numeric" placeholder="30" {...field} value={field.value ?? ''} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
             </div>
             {esSAS && (
               <AlegraFiscalFields
@@ -320,14 +352,23 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
               <FormField control={form.control} name="contacto_cobranza_nombre" render={({ field }) => (
                 <FormItem><FormLabel>Nombre completo *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
               )} />
-              <div className="grid grid-cols-2 gap-3">
-                <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
-                  <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
-                )} />
-                <FormField control={form.control} name="contacto_cobranza_celular" render={({ field }) => (
-                  <FormItem><FormLabel>Celular *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
-                )} />
-              </div>
+              <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
+                <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="contacto_cobranza_celular" render={({ field, fieldState }) => (
+                <FormItem>
+                  <FormLabel>Celular *</FormLabel>
+                  <FormControl>
+                    <PhoneWithDialCodeInput
+                      value={field.value}
+                      onChange={field.onChange}
+                      defaultDialCode={defaultDialCodeForSociedad(watchedValues.sociedad_cliente)}
+                      aria-invalid={!!fieldState.error}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
             </div>
             <FormField control={form.control} name="tiene_factoraje" render={({ field }) => (
               <FormItem className="flex items-center gap-3">

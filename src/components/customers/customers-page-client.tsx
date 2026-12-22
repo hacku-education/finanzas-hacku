@@ -175,6 +175,7 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
       setData((prev) => prev.map((c) => c.id === result.id ? {
         ...c,
         ...result.data,
+        dias_pago: Number(result.data.dias_pago),
         ...(alegra.status === 'created' || alegra.status === 'linked' ? { alegra_contact_id: alegra.contactId, alegra_sync_error: null } : {}),
         ...(alegra.status === 'error' ? { alegra_sync_error: alegra.error } : {}),
       } : c))

@@ -27,6 +27,10 @@ export const customerSchema = z.object({
   contacto_cobranza_nombre: z.string().optional().nullable(),
   contacto_cobranza_email: z.string().optional().nullable(),
   contacto_cobranza_celular: z.string().optional().nullable(),
+  // Billing terms (spec 007). Payment days are validated on submit with
+  // validateDiasPago (src/lib/customer-billing-terms.ts), like the contact.
+  hunter_responsable: z.string().optional().nullable(),
+  dias_pago: z.union([z.number(), z.string()]).optional().nullable(),
 })
 // Fiscal data is validated on submit with validateFiscal/mustRequireFiscal
 // (src/lib/alegra-fiscal.ts): it depends on whether it's a create or an edit.

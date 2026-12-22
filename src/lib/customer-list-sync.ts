@@ -12,6 +12,8 @@
  * the real sheet lives in src/lib/customer-model-sync.ts.
  */
 
+import type { SheetCellValue } from '@/lib/google-sheets'
+
 export const SHEET_NAME = 'Customer List'
 const QUOTED_SHEET_NAME = `'${SHEET_NAME}'`
 
@@ -35,11 +37,18 @@ export interface CustomerForSync {
   dv?: string | null
   /** Customer's billing email. */
   email?: string | null
+  // Billing terms (spec 007).
+  hunter_responsable?: string | null
+  dias_pago?: number | null
+  /** Usual currency code (COP, USD…). */
+  moneda_habitual?: string | null
+  /** Start date already formatted for the sheet ("Dec/26"). */
+  fecha_inicio?: string | null
 }
 
 export interface SheetCellWrite {
   range: string
-  values: string[][]
+  values: SheetCellValue[][]
 }
 
 /** Lowercase, strip diacritics, collapse whitespace/newlines, trim. */
@@ -79,7 +88,7 @@ function requireHeaderIndex(headers: string[], label: string, normalizedTarget: 
   return idx
 }
 
-function cellWrite(colIndex: number, rowNumber: number, value: string): SheetCellWrite {
+function cellWrite(colIndex: number, rowNumber: number, value: SheetCellValue): SheetCellWrite {
   return { range: `${QUOTED_SHEET_NAME}!${colLetter(colIndex)}${rowNumber}`, values: [[value]] }
 }
 
@@ -141,6 +150,11 @@ export function planCustomerListWrite(
   const colFactoraje = findHeaderIndex(headers, 'factoraje')
   const colComentariosFactoraje = findHeaderIndex(headers, 'comentarios factoraje o pronto pago')
   const colSociedadHackuFactura = findHeaderIndex(headers, 'sociedad hacku (factura)')
+  // Billing terms (spec 007): optional like the columns above.
+  const colHunter = findHeaderIndex(headers, 'hunter responsable')
+  const colDiasPago = findHeaderIndex(headers, 'dias de pago', { prefix: true })
+  const colMoneda = findHeaderIndex(headers, 'moneda habitual')
+  const colFechaInicio = findHeaderIndex(headers, 'fecha de inicio')
 
   // The 2 billing columns may not exist yet: create them at the end of row 1
   // (US4-AC4). The tax ID column is "NIT" in the sheet (older layouts may use
@@ -164,6 +178,11 @@ export function planCustomerListWrite(
   const contactoCorreo = customer.contacto_cobranza_email?.trim() ?? ''
   const identificacionFiscal = computeIdentificacionFiscal(customer)
   const correoFactura = customer.email?.trim() ?? ''
+  const hunter = customer.hunter_responsable?.trim() ?? ''
+  // Number, not text: the model computes with the payment days.
+  const diasPago: SheetCellValue = customer.dias_pago === null || customer.dias_pago === undefined ? '' : customer.dias_pago
+  const moneda = customer.moneda_habitual?.trim() ?? ''
+  const fechaInicio = customer.fecha_inicio?.trim() ?? ''
 
   function findRowIndex(name: string): number {
     const target = normalizeText(name)
@@ -188,8 +207,8 @@ export function planCustomerListWrite(
     // Empty app values never overwrite the sheet: finance fills NIT and billing
     // emails by hand there, and most legacy app customers don't have them yet.
     const sheetRow = rowIndex + 1
-    const pushIfValue = (col: number, value: string) => {
-      if (value) writes.push(cellWrite(col, sheetRow, value))
+    const pushIfValue = (col: number, value: SheetCellValue) => {
+      if (value !== '') writes.push(cellWrite(col, sheetRow, value))
     }
     if (renamed) writes.push(cellWrite(colNombreHackU, sheetRow, customer.nombre_cliente))
     pushIfValue(colWhatsapp, celular)
@@ -197,13 +216,24 @@ export function planCustomerListWrite(
     pushIfValue(colContactoCorreo, contactoCorreo)
     pushIfValue(colIdentificacionFiscal, identificacionFiscal)
     pushIfValue(colCorreoFactura, correoFactura)
+    if (colHunter >= 0) pushIfValue(colHunter, hunter)
+    if (colDiasPago >= 0) pushIfValue(colDiasPago, diasPago)
+    // Currency and start date are derived, not typed by the user: only fill
+    // them when finance hasn't (never overwrite a hand-filled cell).
+    const pushIfEmptyCell = (col: number, value: string) => {
+      if (col >= 0 && value && !(values[rowIndex]?.[col] ?? '').toString().trim()) {
+        writes.push(cellWrite(col, sheetRow, value))
+      }
+    }
+    pushIfEmptyCell(colMoneda, moneda)
+    pushIfEmptyCell(colFechaInicio, fechaInicio)
     return writes
   }
 
   // Not found by either name: append a brand-new row.
   const newRowNumber = values.length + 1
   writes.push(cellWrite(colNombreHackU, newRowNumber, customer.nombre_cliente))
-  const pushIfPresent = (col: number, value: string) => {
+  const pushIfPresent = (col: number, value: SheetCellValue) => {
     if (col >= 0) writes.push(cellWrite(col, newRowNumber, value))
   }
   pushIfPresent(colSociedadCliente, computeSociedadDelCliente(customer))
@@ -215,6 +245,10 @@ export function planCustomerListWrite(
   pushIfPresent(colFactoraje, computeFactorajeValue(customer))
   pushIfPresent(colComentariosFactoraje, customer.comentarios_factoraje?.trim() ?? '')
   pushIfPresent(colSociedadHackuFactura, customer.sociedad_cliente?.trim() ?? '')
+  pushIfPresent(colHunter, hunter)
+  pushIfPresent(colDiasPago, diasPago)
+  pushIfPresent(colMoneda, moneda)
+  pushIfPresent(colFechaInicio, fechaInicio)
   writes.push(cellWrite(colWhatsapp, newRowNumber, celular))
   writes.push(cellWrite(colContactoNombre, newRowNumber, contactoNombre))
   writes.push(cellWrite(colContactoCorreo, newRowNumber, contactoCorreo))
@@ -239,16 +273,16 @@ function colIndex(letters: string): number {
 export function splitNewRowForAppend(
   writes: SheetCellWrite[],
   newRowNumber: number
-): { updates: SheetCellWrite[]; appendRow: string[] | null } {
+): { updates: SheetCellWrite[]; appendRow: SheetCellValue[] | null } {
   const updates: SheetCellWrite[] = []
-  const cells: Array<[number, string]> = []
+  const cells: Array<[number, SheetCellValue]> = []
   for (const w of writes) {
     const m = w.range.match(/!([A-Z]+)(\d+)$/)
     if (m && Number(m[2]) === newRowNumber) cells.push([colIndex(m[1]), w.values[0][0]])
     else updates.push(w)
   }
   if (cells.length === 0) return { updates, appendRow: null }
-  const row: string[] = new Array(Math.max(...cells.map(([i]) => i)) + 1).fill('')
+  const row: SheetCellValue[] = new Array(Math.max(...cells.map(([i]) => i)) + 1).fill('')
   for (const [i, v] of cells) row[i] = v
   return { updates, appendRow: row }
 }
