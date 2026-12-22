@@ -942,7 +942,8 @@ export function AlegraInvoiceRequestForm({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Moneda *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    {/* Controlled: changing the sociedad sets the currency from code. */}
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Moneda" />
