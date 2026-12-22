@@ -360,7 +360,7 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
         title="Clientes"
         description={`${filtered.length} clientes`}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={handleSyncAlegra} disabled={syncLoading}>
               {syncLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
               Sincronizar Alegra
