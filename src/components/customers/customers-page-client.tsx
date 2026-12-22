@@ -45,6 +45,8 @@ import { useToast } from '@/hooks/use-toast'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { getVendedores, getPlanes } from '@/actions/master-lists.actions'
 import { SOCIEDADES } from '@/lib/constants'
+import { validateDiasPago, defaultDialCodeForSociedad } from '@/lib/customer-billing-terms'
+import { PhoneWithDialCodeInput } from '@/components/customers/phone-with-dial-code-input'
 import type { Database } from '@/types/database.types'
 
 type Customer = Database['public']['Tables']['customers']['Row']
@@ -53,6 +55,7 @@ type CustomerInsert = Database['public']['Tables']['customers']['Insert']
 interface MasterListItem {
   id: string
   nombre: string
+  rol?: string
 }
 
 interface CustomersPageClientProps {
@@ -194,6 +197,9 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                 contacto_cobranza_email: (row.original as any).contacto_cobranza_email ?? '',
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 contacto_cobranza_celular: (row.original as any).contacto_cobranza_celular ?? '',
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                hunter_responsable: (row.original as any).hunter_responsable ?? '',
+                dias_pago: row.original.dias_pago ?? undefined,
               })
               setShowForm(true)
             }}>
@@ -266,8 +272,10 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
     // user sees every invalid field in one pass.
     const fiscalErrors = mustRequireFiscal(formData, editCustomer) ? validateFiscal(formData) : {}
     const billingEmailError = validateBillingEmail(formData.email, false)
+    const diasPagoError = validateDiasPago(formData.dias_pago)
     const allErrors: Record<string, string> = {
       ...(billingEmailError ? { email: billingEmailError } : {}),
+      ...(diasPagoError ? { dias_pago: diasPagoError } : {}),
       ...fiscalErrors,
       ...validateCollectionsContact(formData),
     }
@@ -284,6 +292,7 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
         setData((prev) => prev.map((c) => c.id === editCustomer.id ? {
           ...c,
           ...formData,
+          dias_pago: Number(formData.dias_pago),
           ...(alegra.status === 'created' || alegra.status === 'linked' ? { alegra_contact_id: alegra.contactId, alegra_sync_error: null } : {}),
           ...(alegra.status === 'error' ? { alegra_sync_error: alegra.error } : {}),
         } : c))
@@ -341,6 +350,7 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
     }
   }
 
+  const hunters = vendedores.filter((v) => v.rol === 'Hunter')
   const tieneFactoraje = form.watch('tiene_factoraje')
   const watchedValues = form.watch()
   const esSAS = requiresAlegra(watchedValues)
@@ -452,6 +462,30 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                     <FormMessage />
                   </FormItem>
                 )} />
+                <FormField control={form.control} name="hunter_responsable" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Hunter responsable</FormLabel>
+                    <Select onValueChange={(val) => field.onChange(val === '__none__' ? '' : val)} value={field.value || '__none__'}>
+                      <FormControl>
+                        <SelectTrigger><SelectValue placeholder="Seleccionar Hunter" /></SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="__none__">Sin Hunter</SelectItem>
+                        {hunters.map((v) => <SelectItem key={v.id} value={v.nombre}>{v.nombre}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="dias_pago" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Días de pago *</FormLabel>
+                    <FormControl>
+                      <Input type="number" inputMode="numeric" placeholder="30" {...field} value={field.value ?? ''} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
               </div>
               {esSAS && (
                 <AlegraFiscalFields
@@ -496,14 +530,23 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
                 <FormField control={form.control} name="contacto_cobranza_nombre" render={({ field }) => (
                   <FormItem><FormLabel>Nombre completo *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
                 )} />
-                <div className="grid grid-cols-2 gap-3">
-                  <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
-                    <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
-                  )} />
-                  <FormField control={form.control} name="contacto_cobranza_celular" render={({ field }) => (
-                    <FormItem><FormLabel>Celular *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
-                  )} />
-                </div>
+                <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
+                  <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                )} />
+                <FormField control={form.control} name="contacto_cobranza_celular" render={({ field, fieldState }) => (
+                  <FormItem>
+                    <FormLabel>Celular *</FormLabel>
+                    <FormControl>
+                      <PhoneWithDialCodeInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        defaultDialCode={defaultDialCodeForSociedad(watchedValues.sociedad_cliente)}
+                        aria-invalid={!!fieldState.error}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
               </div>
               <FormField control={form.control} name="tiene_factoraje" render={({ field }) => (
                 <FormItem className="flex items-center gap-3">

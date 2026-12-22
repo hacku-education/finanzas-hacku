@@ -181,6 +181,9 @@ export type Database = {
           contacto_cobranza_email: string | null
           contacto_cobranza_celular: string | null
           modelo_sync_error: string | null
+          hunter_responsable: string | null
+          dias_pago: number | null
+          moneda_default: string | null
         }
         Insert: {
           id?: string
@@ -208,6 +211,9 @@ export type Database = {
           contacto_cobranza_email?: string | null
           contacto_cobranza_celular?: string | null
           modelo_sync_error?: string | null
+          hunter_responsable?: string | null
+          dias_pago?: number | null
+          moneda_default?: string | null
         }
         Update: {
           id?: string
@@ -235,6 +241,9 @@ export type Database = {
           contacto_cobranza_email?: string | null
           contacto_cobranza_celular?: string | null
           modelo_sync_error?: string | null
+          hunter_responsable?: string | null
+          dias_pago?: number | null
+          moneda_default?: string | null
         }
         Relationships: []
       }

@@ -100,9 +100,50 @@ describe('createCustomer — collections contact validation (TC-001..004)', () =
     // First .from() call is the insert — override just that one.
     mockFrom.mockImplementationOnce(() => insertBuilder)
 
-    const result = await createCustomer({ nombre_cliente: 'Acme', ...VALID_COLLECTIONS })
+    const result = await createCustomer({ nombre_cliente: 'Acme', dias_pago: 30, ...VALID_COLLECTIONS })
     expect(result.id).toBe('new-id')
     expect(insertBuilder.insert).toHaveBeenCalled()
+  })
+})
+
+describe('createCustomer / updateCustomer — billing terms (spec 007)', () => {
+  // TC-003/TC-006: payment days are mandatory, whole and 0-365, on the server too.
+  it.each([undefined, '', -1, 1.5, 366, 'abc', '30 días'])('rejects dias_pago=%s and writes nothing', async (dias) => {
+    await expect(
+      createCustomer({ nombre_cliente: 'Acme', dias_pago: dias, ...VALID_COLLECTIONS })
+    ).rejects.toThrow(/días de pago/i)
+    expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  // TC-009/TC-012: currency from the sociedad and the phone stored as "+<code> <digits>".
+  it('stores the sociedad currency and the normalized phone on create', async () => {
+    const insertBuilder = makeQueryBuilder({ data: { id: 'new-id', created_at: '2026-12-22T15:00:00Z' }, error: null })
+    mockFrom.mockImplementation(() => makeQueryBuilder({ data: [], error: null }))
+    mockFrom.mockImplementationOnce(() => insertBuilder)
+
+    await createCustomer({
+      nombre_cliente: 'Acme',
+      sociedad_cliente: 'hackÜ LLC',
+      dias_pago: '0',
+      ...VALID_COLLECTIONS,
+      contacto_cobranza_celular: '+1 (305) 555-0100',
+    })
+    const inserted = insertBuilder.insert.mock.calls[0][0]
+    expect(inserted.moneda_default).toBe('USD')
+    expect(inserted.dias_pago).toBe(0)
+    expect(inserted.contacto_cobranza_celular).toBe('+1 3055550100')
+  })
+
+  // TC-007: an old customer without payment days can't be saved until they're filled.
+  it('rejects editing a customer that still has no dias_pago', async () => {
+    const fetchBuilder = makeQueryBuilder({
+      data: { id: 'c1', nombre_cliente: 'Acme', sociedad_cliente: null, dias_pago: null, ...VALID_COLLECTIONS },
+      error: null,
+    })
+    mockFrom.mockReturnValue(fetchBuilder)
+
+    await expect(updateCustomer('c1', { ciudad: 'Bogotá' })).rejects.toThrow(/días de pago/i)
+    expect(fetchBuilder.update).not.toHaveBeenCalled()
   })
 })
 
