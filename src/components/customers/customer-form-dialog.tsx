@@ -35,7 +35,7 @@ import { AlegraFiscalFields } from '@/components/customers/alegra-fiscal-fields'
 import { requiresAlegra, mustRequireFiscal, validateFiscal, alegraResultMessage, TIPOS_ID_EXTRANJEROS as TIPOS_EXT, TIPOS_IDENTIFICACION, type CustomerFiscal } from '@/lib/alegra-fiscal'
 import { validateCollectionsContact, validateBillingEmail } from '@/lib/customer-contact'
 import { useToast } from '@/hooks/use-toast'
-import { getVendedores, getPlanes } from '@/actions/master-lists.actions'
+import { getVendedores } from '@/actions/master-lists.actions'
 import { SOCIEDADES } from '@/lib/constants'
 import { validateDiasPago, defaultDialCodeForSociedad } from '@/lib/customer-billing-terms'
 import { PhoneWithDialCodeInput } from '@/components/customers/phone-with-dial-code-input'
@@ -114,7 +114,6 @@ function customerToFormValues(c: Customer): Partial<CustomerFormData> {
 export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onSaved }: CustomerFormDialogProps) {
   const [formLoading, setFormLoading] = useState(false)
   const [vendedores, setVendedores] = useState<MasterListItem[]>([])
-  const [planes, setPlanes] = useState<MasterListItem[]>([])
   const { toast } = useToast()
 
   const form = useForm<CustomerFormData>({
@@ -136,14 +135,9 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
     if (!open) return
     const loadLists = async () => {
       try {
-        const [vendedoresData, planesData] = await Promise.all([
-          getVendedores(),
-          getPlanes(),
-        ])
+        const vendedoresData = await getVendedores()
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         setVendedores((vendedoresData || []) as any)
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        setPlanes((planesData || []) as any)
       } catch (error) {
         console.error('Error loading master lists:', error)
       }
@@ -264,21 +258,6 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
                     <SelectContent>
                       <SelectItem value="__none__">Sin KAM</SelectItem>
                       {vendedores.map((v) => <SelectItem key={v.id} value={v.nombre}>{v.nombre}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="plan_actual" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Plan Actual</FormLabel>
-                  <Select onValueChange={(val) => field.onChange(val === '__none__' ? '' : val)} value={field.value || '__none__'}>
-                    <FormControl>
-                      <SelectTrigger><SelectValue placeholder="Seleccionar plan" /></SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="__none__">Sin plan</SelectItem>
-                      {planes.map((p) => <SelectItem key={p.id} value={p.nombre}>{p.nombre}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <FormMessage />
