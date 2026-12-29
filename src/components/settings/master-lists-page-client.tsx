@@ -1443,7 +1443,8 @@ export function MasterListsPageClient() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label>Correo de cobranza *</Label>
-                    <Input type="email" value={customerForm.contacto_cobranza_email} onChange={(e) => setCustomerForm(f => ({ ...f, contacto_cobranza_email: e.target.value }))} className="mt-1" />
+                    <Input type="text" inputMode="email" autoComplete="off" placeholder="ana@cliente.com, pagos@cliente.com" value={customerForm.contacto_cobranza_email} onChange={(e) => setCustomerForm(f => ({ ...f, contacto_cobranza_email: e.target.value }))} className="mt-1" />
+                    <p className="text-xs text-muted-foreground mt-1">Puedes poner varios, separados por coma.</p>
                     {customerFiscalErrors.contacto_cobranza_email && <p className="text-xs text-red-600 mt-1">{customerFiscalErrors.contacto_cobranza_email}</p>}
                   </div>
                   <div>
