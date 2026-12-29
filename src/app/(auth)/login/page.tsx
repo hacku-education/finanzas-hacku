@@ -10,6 +10,14 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
+import type { AuthError } from '@supabase/supabase-js'
+
+function loginErrorMessage(error: AuthError): string {
+  if (error.code === 'invalid_credentials') return 'Correo o contraseña incorrectos.'
+  if (error.code === 'email_not_confirmed') return 'Tu correo aún no está confirmado.'
+  if (error.status === 429) return 'Hiciste muchos intentos. Espera unos minutos y vuelve a intentarlo.'
+  return 'No pudimos iniciar sesión. Intenta de nuevo en unos minutos.'
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -27,7 +35,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
 
     if (error) {
-      setError(error.message)
+      setError(loginErrorMessage(error))
       setLoading(false)
       return
     }
