@@ -16,6 +16,19 @@ export function isValidEmail(email: string | null | undefined): boolean {
   return EMAIL_RE.test(trimmed)
 }
 
+/**
+ * Splits a list of emails typed in one field. Accepts commas, semicolons,
+ * spaces or line breaks between them (people paste lists from Outlook/Gmail).
+ */
+export function parseEmailList(value: string | null | undefined): string[] {
+  return (value ?? '').split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
+}
+
+/** Canonical form stored in the DB and the Customer List: "a@x.co, b@y.co". */
+export function formatEmailList(value: string | null | undefined): string {
+  return parseEmailList(value).join(', ')
+}
+
 export function isValidPhone(phone: string | null | undefined): boolean {
   const trimmed = phone?.trim() ?? ''
   if (!trimmed) return false
@@ -37,23 +50,27 @@ export interface CollectionsContact {
 export function validateCollectionsContact(c: CollectionsContact): Record<string, string> {
   const errors: Record<string, string> = {}
   const nombre = c.contacto_cobranza_nombre?.trim() ?? ''
-  const email = c.contacto_cobranza_email?.trim() ?? ''
+  const emails = parseEmailList(c.contacto_cobranza_email)
+  const invalidEmails = emails.filter((e) => !isValidEmail(e))
   const celular = c.contacto_cobranza_celular?.trim() ?? ''
 
   if (!nombre) errors.contacto_cobranza_nombre = 'Requerido'
-  if (!email) errors.contacto_cobranza_email = 'Requerido'
-  else if (!isValidEmail(email)) errors.contacto_cobranza_email = 'Correo inválido'
+  if (emails.length === 0) errors.contacto_cobranza_email = 'Requerido'
+  else if (invalidEmails.length > 0) errors.contacto_cobranza_email = `Correo inválido: ${invalidEmails.join(', ')}`
   if (!celular) errors.contacto_cobranza_celular = 'Requerido'
   else if (!isValidPhone(celular)) errors.contacto_cobranza_celular = 'Celular inválido'
 
   return errors
 }
 
-/** Trims the 3 collections contact fields before persisting. */
+/**
+ * Trims the 3 collections contact fields before persisting; the email field
+ * may hold several addresses and is stored as "a@x.co, b@y.co".
+ */
 export function trimCollectionsContact<T extends CollectionsContact>(c: T): T {
   const patch: CollectionsContact = {}
   if (typeof c.contacto_cobranza_nombre === 'string') patch.contacto_cobranza_nombre = c.contacto_cobranza_nombre.trim()
-  if (typeof c.contacto_cobranza_email === 'string') patch.contacto_cobranza_email = c.contacto_cobranza_email.trim()
+  if (typeof c.contacto_cobranza_email === 'string') patch.contacto_cobranza_email = formatEmailList(c.contacto_cobranza_email)
   if (typeof c.contacto_cobranza_celular === 'string') patch.contacto_cobranza_celular = c.contacto_cobranza_celular.trim()
   return { ...c, ...patch }
 }

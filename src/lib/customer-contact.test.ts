@@ -89,6 +89,18 @@ describe('validateCollectionsContact', () => {
   it('passes with all 3 valid', () => {
     expect(validateCollectionsContact(valid)).toEqual({})
   })
+
+  it('accepts several collections emails separated by comma, semicolon or space', () => {
+    for (const emails of ['a@x.pe, b@x.pe', 'a@x.pe;b@x.pe', 'a@x.pe b@x.pe c@x.pe']) {
+      expect(validateCollectionsContact({ ...valid, contacto_cobranza_email: emails })).toEqual({})
+    }
+  })
+
+  it('names the invalid addresses in a list', () => {
+    expect(validateCollectionsContact({ ...valid, contacto_cobranza_email: 'a@x.pe, fidel.berrios, b@x' })).toEqual({
+      contacto_cobranza_email: 'Correo inválido: fidel.berrios, b@x',
+    })
+  })
 })
 
 describe('trimCollectionsContact', () => {
@@ -102,6 +114,11 @@ describe('trimCollectionsContact', () => {
     expect(result.contacto_cobranza_celular).toBe('+57 300 123 4567')
     expect(result.contacto_cobranza_nombre).toBe('Ana Pérez')
     expect(result.contacto_cobranza_email).toBe('ana@dominio.co')
+  })
+
+  it('stores several collections emails as "a, b"', () => {
+    const result = trimCollectionsContact({ contacto_cobranza_email: ' a@x.pe  b@x.pe;c@x.pe, ' })
+    expect(result.contacto_cobranza_email).toBe('a@x.pe, b@x.pe, c@x.pe')
   })
 })
 

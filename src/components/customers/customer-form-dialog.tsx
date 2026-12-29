@@ -353,7 +353,12 @@ export function CustomerFormDialog({ open, onOpenChange, customer, defaults, onS
                 <FormItem><FormLabel>Nombre completo *</FormLabel><FormControl><Input {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="contacto_cobranza_email" render={({ field }) => (
-                <FormItem><FormLabel>Correo de cobranza *</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
+                <FormItem>
+                  <FormLabel>Correo de cobranza *</FormLabel>
+                  <FormControl><Input type="text" inputMode="email" autoComplete="off" placeholder="ana@cliente.com, pagos@cliente.com" {...field} value={field.value ?? ''} /></FormControl>
+                  <p className="text-xs text-muted-foreground">Puedes poner varios, separados por coma.</p>
+                  <FormMessage />
+                </FormItem>
               )} />
               <FormField control={form.control} name="contacto_cobranza_celular" render={({ field, fieldState }) => (
                 <FormItem>
