@@ -62,7 +62,6 @@ export function CustomersPageClient({ initialData }: CustomersPageClientProps) {
     { accessorKey: 'pais', header: 'País', cell: ({ getValue }) => getValue() ?? '—' },
     { accessorKey: 'industria', header: 'Industria', cell: ({ getValue }) => getValue() ?? '—' },
     { accessorKey: 'kam_responsable', header: 'KAM', cell: ({ getValue }) => getValue() ?? '—' },
-    { accessorKey: 'plan_actual', header: 'Plan', cell: ({ getValue }) => getValue() ? <Badge variant="outline">{getValue() as string}</Badge> : null },
     {
       accessorKey: 'tiene_factoraje',
       header: 'Factoraje',
